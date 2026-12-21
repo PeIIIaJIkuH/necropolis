@@ -44,6 +44,7 @@ class Fighter:
 	var slot: int
 	var x: float
 	var moving: bool = false
+	var contact_id: int = 0
 	var hp: int
 	var max_hp: int
 	var level: int = 0
@@ -202,6 +203,7 @@ func tick() -> void:
 		enemy.x = move_toward(enemy.x, stop_x, float(STATS[enemy.kind][4]) * enemy_speed_scale * STEP)
 		var reached_stop := enemy.x <= stop_x + 0.01
 		enemy.moving = enemy.x != previous_x and not reached_stop
+		enemy.contact_id = blocker.id if reached_stop and blocker != null else 0
 		if blocker == null and enemy.x <= BREACH_X:
 			health = maxi(0, health - int(STATS[enemy.kind][5]))
 			enemies.erase(enemy)
@@ -249,7 +251,10 @@ func _act(unit: Fighter, target: Fighter, opponents: Array[Fighter]) -> void:
 		unit.attack = minf(1.0, unit.attack_time / float(stats[3]))
 		if previous < RELEASE and unit.attack >= RELEASE:
 			unit.attack = RELEASE
-			_release(unit, find_fighter(opponents, unit.target_id))
+			var locked_target := find_fighter(opponents, unit.target_id)
+			if locked_target == null and unit.kind == "archer":
+				locked_target = target
+			_release(unit, locked_target)
 		if unit.attack_time >= float(stats[3]):
 			unit.attack_time = 0.0
 			unit.attack = 0.0
@@ -305,7 +310,7 @@ func _hit(unit: Fighter, damage: int) -> void:
 	unit.hp = maxi(0, unit.hp - damage)
 	unit.hurt = 1.0
 	battle_event.emit({"kind": "hit", "x": unit.x, "lane": unit.lane,
-		"damage": damage, "fatal": unit.hp == 0, "enemy": unit.slot < 0})
+		"damage": damage, "fatal": unit.hp == 0, "enemy": unit.slot < 0, "target_kind": unit.kind})
 	if unit.hp == 0:
 		if unit.slot < 0:
 			enemies.erase(unit)

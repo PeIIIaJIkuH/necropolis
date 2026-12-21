@@ -12,6 +12,8 @@ const TEAL := Color("#82e1ca")
 const BLOOD := Color("#f18a7d")
 const DARK := Color("#17131f")
 const BORDER := Color("#685240")
+const CONTACT_SPACING := 36.0
+const CONTACT_SPREAD_SPEED := 108.0
 const RITUAL_NAMES: Array[String] = ["Воскресить", "Призвать", "Усилить"]
 const RECRUITS: Array[String] = ["sword", "guard", "archer"]
 
@@ -24,6 +26,7 @@ var art := Art.new()
 var sound := WatchAudio.new()
 var lift := preload("res://game/lift.gd").new()
 var hud := HUD.new()
+var contact_offsets: Dictionary[int, float] = {}
 
 var time: float = 0.0
 var selected: int = 0
@@ -108,6 +111,7 @@ func _restart() -> void:
 	run.archer_interval = archer_interval
 	run.enemy_speed_scale = enemy_speed_multiplier
 	run.reset()
+	contact_offsets.clear()
 	effects.clear()
 	sound.clear()
 	selected = 0
@@ -278,6 +282,7 @@ func _physics_process(_delta: float) -> void:
 	if run.phase != Run.Phase.BATTLE:
 		return
 	run.tick()
+	_update_contact_offsets()
 	if run.phase == Run.Phase.BATTLE:
 		return
 	resolution_time = time
@@ -286,6 +291,20 @@ func _physics_process(_delta: float) -> void:
 	if run.phase == Run.Phase.VICTORY:
 		sound.play("rite")
 	_sync()
+
+func _update_contact_offsets() -> void:
+	var ranks: Dictionary[int, int] = {}
+	var offsets: Dictionary[int, float] = {}
+	for enemy in run.enemies:
+		var target_x := 0.0
+		if enemy.contact_id != 0:
+			var rank: int = ranks.get(enemy.contact_id, 0)
+			ranks[enemy.contact_id] = rank + 1
+			target_x = rank * CONTACT_SPACING
+		var offset := move_toward(contact_offsets.get(enemy.id, 0.0), target_x, CONTACT_SPREAD_SPEED * Run.STEP)
+		if offset != 0.0:
+			offsets[enemy.id] = offset
+	contact_offsets = offsets
 
 func _process(delta: float) -> void:
 	time += delta
@@ -313,7 +332,7 @@ func _battle_event(event: Dictionary) -> void:
 		sound.play("shot")
 		return
 	else:
-		sound.play("death" if event["fatal"] else "hit")
+		sound.play("death" if event["fatal"] else "hit", event["target_kind"])
 	event["start"] = time
 	event["seed"] = rng.randi_range(0, 200)
 	effects.append(event)
@@ -354,7 +373,7 @@ func _draw() -> void:
 			continue
 		var feet := _feet(unit)
 		feet_by_id[unit.id] = feet
-		var moving := run.phase == Run.Phase.BATTLE and unit.kind == "hound" and unit.moving
+		var moving := run.phase == Run.Phase.BATTLE and unit.moving
 		art.draw_actor(self, unit.kind, feet, time + unit.id * 0.23, unit.attack, unit.hurt, moving)
 	_draw_arrows()
 	for unit in on_field:
@@ -369,20 +388,10 @@ func _draw() -> void:
 	_draw_controls()
 
 func _actor_order(a: Run.Fighter, b: Run.Fighter) -> bool:
-	return _feet(a).y < _feet(b).y
+	return a.id < b.id if a.lane == b.lane else a.lane < b.lane
 
 func _feet(unit: Run.Fighter) -> Vector2:
-	var offset := Vector2.ZERO
-	if unit.slot < 0:
-		# Slight formation stagger keeps contacting enemies individually readable.
-		var rank := 0
-		for other in run.enemies:
-			if other == unit:
-				break
-			if other.lane == unit.lane and absf(other.x - unit.x) < 46.0:
-				rank += 1
-		offset = Vector2(rank * 15, rank * 7)
-	return Vector2(unit.x, _lane_y(unit.lane) + 31.0) + offset
+	return Vector2(unit.x + contact_offsets.get(unit.id, 0.0), _lane_y(unit.lane) + 31.0)
 
 func _draw_board() -> void:
 	var planning := run.phase == Run.Phase.PLAN

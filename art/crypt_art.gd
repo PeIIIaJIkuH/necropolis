@@ -12,12 +12,27 @@ const MINT := Color("#8ae8d2")
 const JADE := Color("#4b9f96")
 const WARM := Color("#e09654")
 const CREAM := Color("#fff0b4")
+const KNIGHT_STRIDE := 64.0
+const KNIGHT_SUPPORT := 0.64
+const KNIGHT_SETTLE := 0.14
+const KNIGHT_DARK := Color("#211926")
+const KNIGHT_MAIL := Color("#494459")
+const KNIGHT_STEEL := Color("#787989")
+const KNIGHT_EDGE := Color("#b6b5be")
+const KNIGHT_CLOTH := Color("#862e45")
+
+class KnightTrack:
+	var last_draw: float
+	var last_step: float
+	var x: float
 
 var _court: ImageTexture
 var _portraits := {}
 var _legs := {}
 var _guard_shield: Array[ImageTexture]
 var _knight_shield: Array[ImageTexture]
+var _arena_time := 0.0
+var _knight_tracks: Dictionary[int, KnightTrack] = {}
 var _hound_frames: Array[Array] = []
 var _ghost: Array[ImageTexture]
 var _glow: ImageTexture
@@ -25,6 +40,10 @@ var _mist: ImageTexture
 
 
 func draw_arena(canvas: CanvasItem, time: float) -> void:
+	_arena_time = time
+	for key in _knight_tracks.keys():
+		if time - _knight_tracks[key].last_draw > 0.40:
+			_knight_tracks.erase(key)
 	_setup(canvas)
 	if _court == null:
 		_court = Court.new().bake()
@@ -53,7 +72,7 @@ func draw_arena(canvas: CanvasItem, time: float) -> void:
 		Vector2(255, 22), 0.15)
 
 
-# Moving enables the hound's gallop, timed in seconds by time.
+# Moving enables the hound's gallop and the knight's walk.
 func draw_actor(canvas: CanvasItem, kind: String, feet: Vector2, time: float, attack: float,
 		hurt: float, moving: bool = false) -> void:
 	if kind not in KINDS:
@@ -72,7 +91,9 @@ func draw_actor(canvas: CanvasItem, kind: String, feet: Vector2, time: float, at
 		_hound(canvas, origin, idle, wind, strike, flash, time, moving)
 		return
 	_cache_actor(kind)
-	var facing := -1 if kind == "knight" else 1
+	if kind == "knight":
+		_knight(canvas, origin, feet, time, idle, wind, strike, flash, moving)
+		return
 
 	var body_x := int(round(strike * 3.0 - wind * 2.0))
 	var body_y := -int(round((idle + 1.0) * 0.7 + wind))
@@ -84,11 +105,9 @@ func draw_actor(canvas: CanvasItem, kind: String, feet: Vector2, time: float, at
 	var top := -hem - torso[0].get_height() + body_y
 	var torso_at := Vector2i(left + body_x, top)
 	var chest := Vector2i(body_x, body_y)
-	# The rear hand and weapon emerge from behind the shield.
-	if kind == "knight":
-		_blade(canvas, origin, facing, chest + Vector2i(-5, -20), wind, strike, flash, true)
-	_sprite(canvas, legs, origin, Vector2i(-10 if not tall else -15, -hem), facing, flash)
-	_sprite(canvas, torso, origin, torso_at, facing, flash)
+	# The lower sprite extends behind the moving waist. Its sole stays at the same anchor.
+	_sprite(canvas, legs, origin, Vector2i(-10 if not tall else -15, -legs[0].get_height()), 1, flash)
+	_sprite(canvas, torso, origin, torso_at, 1, flash)
 	match kind:
 		"archer":
 			_bow(canvas, origin, chest, phase, wind, strike, flash)
@@ -96,12 +115,9 @@ func draw_actor(canvas: CanvasItem, kind: String, feet: Vector2, time: float, at
 			_spear(canvas, origin, chest + Vector2i(3, -20), wind, strike, flash)
 			var shield_at := chest + Vector2i(-1 + roundi(strike * 3 - wind * 2),
 				-25 - roundi(wind * 3) + roundi(strike * 2))
-			_sprite(canvas, _guard_shield, origin, shield_at, facing, flash)
+			_sprite(canvas, _guard_shield, origin, shield_at, 1, flash)
 		"sword":
-			_blade(canvas, origin, facing, chest + Vector2i(4, -20), wind, strike, flash, false)
-		"knight":
-			var shield_at := chest + Vector2i(roundi(strike * 4), -24 + roundi(wind * 2))
-			_sprite(canvas, _knight_shield, origin, shield_at, facing, flash)
+			_blade(canvas, origin, 1, chest + Vector2i(4, -20), wind, strike, flash, false)
 		"necromancer":
 			_staff(canvas, origin, chest, time, wind, strike, flash)
 
@@ -227,7 +243,14 @@ func _cache_actor(kind: String) -> void:
 	var painter := Sprites.new()
 	_portraits[kind] = painter.bake(Sprites.BODIES[kind], Sprites.PALETTES[kind], kind == "knight")
 	if Sprites.LEGS.has(kind):
-		_legs[kind] = painter.bake(Sprites.LEGS[kind], Sprites.PALETTES[kind], kind == "knight")
+		var rows: Array = Sprites.LEGS[kind]
+		var seam: String = rows[0]
+		# Inset the underlap so it cannot add an outline beyond the upper costume.
+		var first := seam.length() - seam.lstrip(".").length()
+		var last := seam.rstrip(".").length()
+		var overlap := seam.substr(first + 2, last - first - 4)
+		var join := ".".repeat(first + 2) + overlap + ".".repeat(seam.length() - last + 2)
+		_legs[kind] = painter.bake([join, join, join] + rows, Sprites.PALETTES[kind])
 	match kind:
 		"guard":
 			_guard_shield = painter.bake(Sprites.GUARD_SHIELD, Sprites.GUARD_SHIELD_PALETTE)
@@ -396,10 +419,10 @@ func _spear(canvas: CanvasItem, origin: Vector2, shoulder: Vector2i, wind: float
 
 
 func _blade(canvas: CanvasItem, origin: Vector2, facing: int, shoulder: Vector2i, wind: float,
-		strike: float, flash: float, heavy: bool) -> void:
-	var hand := shoulder + Vector2i(7 - roundi(wind * 7) + roundi(strike * 11),
+		strike: float, flash: float, heavy: bool, carry: float = 0.0) -> void:
+	var hand := shoulder + Vector2i(7 - roundi(wind * 7) + roundi(strike * 11 + carry * 2.0),
 		3 - roundi(wind * 9 + strike * 4))
-	var angle := -0.71 - wind * 1.96 + strike * 0.79
+	var angle := -0.71 - wind * 1.96 + strike * 0.79 + carry * 0.23
 	var axis := Vector2.from_angle(angle)
 	var crossbar := axis.orthogonal()
 	var base := hand + Vector2i((axis * 3).round())
@@ -418,6 +441,89 @@ func _blade(canvas: CanvasItem, origin: Vector2, facing: int, shoulder: Vector2i
 		var lighter := Color(EDGE, (strike - 0.7) * 1.5)
 		_line(canvas, origin, tip + Vector2i(-5, -9), tip + Vector2i(3, -4), 1, lighter, facing)
 		_line(canvas, origin, tip + Vector2i(3, -4), tip + Vector2i(4, 2), 1, lighter, facing)
+
+
+func _knight(canvas: CanvasItem, origin: Vector2, feet: Vector2, time: float, idle: float,
+		wind: float, strike: float, flash: float, moving: bool) -> void:
+	# The scene uses a constant time offset per fighter. Keep that fighter's landing pose
+	# through the strike, so the feet cannot snap into a different stance when the walk ends.
+	var key := roundi((time - _arena_time) * 1000.0)
+	var track: KnightTrack = _knight_tracks.get(key)
+	if moving:
+		if track == null:
+			track = KnightTrack.new()
+			_knight_tracks[key] = track
+		track.last_step = _arena_time
+		track.x = feet.x
+	var walked := track != null and absf(track.x - feet.x) <= 12.0
+	var weight := 0.0
+	if walked:
+		track.last_draw = _arena_time
+		weight = 1.0 - smoothstep(0.0, KNIGHT_SETTLE, _arena_time - track.last_step)
+	var gait := fposmod(-feet.x / KNIGHT_STRIDE, 1.0)
+	var transfer := cos(gait * TAU * 2.0)
+	var carry := sin(gait * TAU - 0.85) * weight
+	var body := Vector2i(roundi(2.3 * weight - 2.0 * wind + 3.0 * strike),
+		roundi(lerpf(-(idle + 1.0) * 0.55, transfer * 1.2, weight) + wind - 0.7 * strike))
+	var back := Vector3(-5, 0, 0)
+	var front := Vector3(5, 0, 0)
+	if walked:
+		back = _knight_step(fposmod(gait + 0.5, 1.0), -1.2)
+		front = _knight_step(gait, 1.2)
+		back *= Vector3(1.0, weight, weight)
+		front *= Vector3(1.0, weight, weight)
+	_knight_leg(canvas, origin, body + Vector2i(-4, -11), back, false, flash)
+	_knight_leg(canvas, origin, body + Vector2i(5, -11), front, true, flash)
+
+	var crest := body + Vector2i(3, -33)
+	var trail := Vector2i(-8 - roundi(weight * 4.0), -4 + roundi(carry * 2.0 + wind * 3.0))
+	var fold := crest + Vector2i(-4, -5)
+	_line(canvas, origin, crest, fold, 5, KNIGHT_DARK, -1)
+	_line(canvas, origin, fold, crest + trail, 5, KNIGHT_DARK, -1)
+	_line(canvas, origin, crest, fold, 3, KNIGHT_CLOTH.lightened(0.15), -1)
+	_line(canvas, origin, fold, crest + trail, 3, KNIGHT_CLOTH, -1)
+	_line(canvas, origin, fold + Vector2i(0, -1), crest + trail + Vector2i(0, -1), 1, Color("#c46068"), -1)
+
+	_blade(canvas, origin, -1, body + Vector2i(-5, -20), wind, strike, flash, true, -carry)
+	_sprite(canvas, _portraits["knight"], origin, body + Vector2i(-11, -37), -1, flash)
+	var drag := sin(gait * TAU * 2.0 - 1.05) * weight
+	var shield := body + Vector2i(-2 + roundi(strike * 4.0 + carry * 1.7),
+		-24 + roundi(wind * 2.0 + drag * 1.4))
+	_sprite(canvas, _knight_shield, origin, shield, -1, flash)
+
+
+func _knight_step(phase: float, stagger: float) -> Vector3:
+	# During support the foot travels backwards by the exact distance the torso covers.
+	var reach := KNIGHT_STRIDE * KNIGHT_SUPPORT * 0.25
+	if phase <= KNIGHT_SUPPORT:
+		var planted := phase / KNIGHT_SUPPORT
+		return Vector3(lerpf(reach, -reach, planted) + stagger, 0, -smoothstep(0.78, 1.0, planted))
+	var swing := (phase - KNIGHT_SUPPORT) / (1.0 - KNIGHT_SUPPORT)
+	var lift := sin(swing * PI)
+	return Vector3(lerpf(-reach, reach, smoothstep(0.0, 1.0, swing)) + stagger,
+		lift * 4.6, lerpf(-1.0, 1.0, swing) * lift)
+
+
+func _knight_leg(canvas: CanvasItem, origin: Vector2, hip: Vector2i, step: Vector3,
+		near: bool, flash: float) -> void:
+	var ankle := Vector2i(roundi(step.x), -3 - roundi(step.y))
+	var knee := Vector2i(roundi((hip.x + ankle.x) * 0.5 + 2.0 + step.y * 0.75),
+		roundi((hip.y + ankle.y) * 0.5 - step.y * 0.23))
+	var toe := ankle + Vector2i(4, 1 + roundi(step.z))
+	var heel := ankle + Vector2i(-2, 1)
+	var mail := KNIGHT_MAIL.lerp(EDGE, flash * 0.55)
+	var plate := (KNIGHT_STEEL if near else KNIGHT_MAIL).lerp(EDGE, flash * 0.65)
+	var edge := (KNIGHT_EDGE if near else KNIGHT_STEEL).lerp(EDGE, flash * 0.65)
+	_line(canvas, origin, hip, knee, 6, KNIGHT_DARK, -1)
+	_line(canvas, origin, knee, ankle, 5, KNIGHT_DARK, -1)
+	_line(canvas, origin, hip, knee, 4, mail, -1)
+	_line(canvas, origin, knee, ankle, 3, plate, -1)
+	_line(canvas, origin, knee + Vector2i(1, 0), ankle + Vector2i(1, 0), 1, edge, -1)
+	_dot(canvas, origin, knee, 4, KNIGHT_DARK, -1)
+	_dot(canvas, origin, knee, 3, plate, -1)
+	_dot(canvas, origin, knee + Vector2i(1, -1), 1, edge, -1)
+	_line(canvas, origin, heel, toe, 3, KNIGHT_DARK, -1)
+	_line(canvas, origin, heel + Vector2i(0, -1), toe + Vector2i(0, -1), 1, edge, -1)
 
 
 func _hound(canvas: CanvasItem, origin: Vector2, idle: float, wind: float, strike: float,

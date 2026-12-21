@@ -7,6 +7,9 @@ var failures: int = 0
 func _initialize() -> void:
 	_placement()
 	_projectiles()
+	_archer_retarget(0)
+	_archer_retarget(2)
+	_archer_retarget(0, false)
 	_contact()
 	_rituals()
 	_campaign()
@@ -63,6 +66,67 @@ func _projectiles() -> void:
 	for enemy in run.enemies:
 		if enemy.lane == 1:
 			_check(enemy.hp == enemy.max_hp, "На соседней линии стрела не наносит урона.")
+
+func _archer_retarget(slot: int, same_lane: bool = true) -> void:
+	var run := _fresh()
+	var archer := run.at(2, 1)
+	run.allies.assign([archer])
+	run.move(archer.id, 2, slot)
+	archer.level = 1
+	run.launch()
+	run._spawn_index = Run.WAVES[run.wave].size()
+	var knight := run._fighter("knight", archer.lane, -1)
+	var hound := run._fighter("hound", archer.lane, -1)
+	hound.x = archer.x + (780.0 if slot == 0 else 665.0)
+	knight.x = hound.x - 18.0
+	run.enemies.assign([knight, hound])
+
+	var shots: Array[Vector3] = []
+	var events: Array[Dictionary] = []
+	var record := func(event: Dictionary) -> void:
+		if event["kind"] == "shot":
+			shots.append(Vector3(run.elapsed, event["offset"], event["lane"]))
+		elif event["kind"] == "hit":
+			events.append(event)
+	run.battle_event.connect(record)
+
+	for tick in 90:
+		run.tick()
+		if hound.hp == 0:
+			break
+	var scenario := "Позиция %d, рыцарь на %s линии" % [slot, "той же" if same_lane else "соседней"]
+	_check(hound.hp == 0 and knight.hp == knight.max_hp and hound.x < knight.x
+		and events.size() == 2 and events[0]["damage"] == 26 and events[1]["damage"] == 19,
+		"%s. Гончая должна обогнать рыцаря и погибнуть от первой пары стрел." % scenario)
+	_check(archer.target_id == hound.id and archer.attack > 0.0 and archer.attack < Run.RELEASE,
+		"%s. В момент гибели гончей лучник уже натягивает тетиву следующего залпа." % scenario)
+	var death_time := run.elapsed
+	if not same_lane:
+		knight.lane += 1
+	var release_time := 0.0
+	while run.elapsed < 2.20:
+		run.tick()
+		if is_equal_approx(archer.attack, Run.RELEASE):
+			release_time = run.elapsed
+	run.battle_event.disconnect(record)
+	print("%s: гибель гончей %.3f с, RELEASE %.3f с, стрел %d, HP рыцаря %d." %
+		[scenario, death_time, release_time, shots.size(), knight.hp])
+	if same_lane:
+		_check(shots.size() == 4 and knight.hp == knight.max_hp - 26 - 19,
+			"%s. Второй залп должен выйти и обе стрелы должны попасть в рыцаря." % scenario)
+		_check(events.size() == 4 and events[1].get("target_kind") == "hound"
+			and events[2].get("target_kind") == "knight" and events[3].get("target_kind") == "knight",
+			"%s. События попадания сообщают фактический архетип цели." % scenario)
+		if shots.size() == 4:
+			_check(is_equal_approx(shots[2].x, release_time)
+				and absf(shots[2].x - shots[0].x - run.archer_interval) <= Run.STEP
+				and is_equal_approx(shots[3].x - shots[2].x, shots[1].x - shots[0].x)
+				and shots[2].y == -9.0 and shots[3].y == 9.0
+				and shots[2].z == archer.lane and shots[3].z == archer.lane,
+				"%s. У залпа должны сохраниться интервал, задержка и направление." % scenario)
+	else:
+		_check(shots.size() == 2 and knight.hp == knight.max_hp,
+			"%s. Подготовленный залп не стреляет в пустую или чужую линию." % scenario)
 
 func _contact() -> void:
 	var run := _fresh()

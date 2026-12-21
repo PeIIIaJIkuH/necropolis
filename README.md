@@ -34,16 +34,20 @@
 
 ## Автоматические проверки
 
-Для проверки правил, управления и перетаскивания запусти команды из корня репозитория с Godot 4.8 в PATH.
+Чтобы проверить бой, управление, позиции бойцов и звук, запусти команды из корня репозитория с Godot 4.8 в PATH.
 
 ```sh
 godot --headless --path . --script res://tests/run_test.gd
 godot --headless --path . --script res://tests/controls_test.gd
 godot --headless --path . --script res://tests/lift_test.gd
+godot --headless --path . --script res://tests/battle_position_test.gd
+godot --headless --path . --script res://tests/audio_test.gd
 ```
 
 [Игровые правила](docs/GAME_DESIGN.md) · [Архитектура](docs/ARCHITECTURE.md) · [Ручная проверка](docs/tasks/001-first-battle.md)
 
-## Шрифт
+## Шрифт и звук
 
 В интерфейсе используется [Pixelify Sans](https://github.com/google/fonts/tree/main/ofl/pixelifysans) с поддержкой кириллицы. Шрифт распространяется по [SIL Open Font License 1.1](fonts/OFL.txt).
+
+Для выстрелов, ударов, падений и переноса бойцов использованы записи Кенни Влёгелса из [RPG Audio](https://kenney.nl/assets/rpg-audio) ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)). Записи из [авторского архива на OpenGameArt](https://opengameart.org/content/50-rpg-sound-effects) обработаны и смешаны с синтезированными звуками.
