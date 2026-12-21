@@ -10,6 +10,7 @@ const BREACH_X: float = 157.0
 const CONTACT: float = 37.0
 const RELEASE: float = 0.55
 const ARROW_SPEED: float = 650.0
+const ARROW_SPAWN_OFFSET: float = 18.0
 const LANES: int = 5
 const SLOTS: int = 3
 const SLOT_X: Array[float] = [240.0, 376.0, 512.0]
@@ -56,10 +57,13 @@ class Fighter:
 
 class Arrow:
 	var x: float
+	var shooter_x: float
 	var lane: int
 	var offset: float
 	var damage: int
 	var delay: float
+	var actor_id: int
+	var upgraded_volley_start: bool
 
 var phase: Phase = Phase.PLAN
 var wave: int = 0
@@ -278,11 +282,14 @@ func _release(unit: Fighter, target: Fighter) -> void:
 
 func _fire(unit: Fighter, damage: int, delay: float, offset: float) -> void:
 	var arrow := Arrow.new()
-	arrow.x = unit.x + 18.0
+	arrow.x = unit.x + ARROW_SPAWN_OFFSET
+	arrow.shooter_x = unit.x
 	arrow.lane = unit.lane
 	arrow.offset = offset
 	arrow.damage = damage
 	arrow.delay = delay
+	arrow.actor_id = unit.id
+	arrow.upgraded_volley_start = unit.level > 0 and delay == 0.0
 	arrows.append(arrow)
 
 func _tick_arrows() -> void:
@@ -291,7 +298,8 @@ func _tick_arrows() -> void:
 			arrow.delay -= STEP
 			if arrow.delay >= 0.0:
 				continue
-			battle_event.emit({"kind": "shot", "x": arrow.x, "lane": arrow.lane, "offset": arrow.offset})
+			battle_event.emit({"kind": "shot", "x": arrow.x, "lane": arrow.lane, "offset": arrow.offset,
+				"actor_id": arrow.actor_id, "upgraded_volley_start": arrow.upgraded_volley_start})
 		var next_x := arrow.x + ARROW_SPEED * STEP
 		var target: Fighter
 		for enemy in enemies:
@@ -310,7 +318,8 @@ func _hit(unit: Fighter, damage: int) -> void:
 	unit.hp = maxi(0, unit.hp - damage)
 	unit.hurt = 1.0
 	battle_event.emit({"kind": "hit", "x": unit.x, "lane": unit.lane,
-		"damage": damage, "fatal": unit.hp == 0, "enemy": unit.slot < 0, "target_kind": unit.kind})
+		"damage": damage, "fatal": unit.hp == 0, "enemy": unit.slot < 0,
+		"target_kind": unit.kind, "target_id": unit.id})
 	if unit.hp == 0:
 		if unit.slot < 0:
 			enemies.erase(unit)

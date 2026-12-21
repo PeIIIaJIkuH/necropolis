@@ -1,17 +1,22 @@
 extends Node
 
-const RATE: int = 16000
+const AMBIENT_RATE: int = 16000
+const AMBIENT_VOLUME_DB: float = -18.0
 const WAV_RATE: int = 32000
 const VOICES: int = 16
 const RESERVED_SHOT_VOICES: int = 2
+# At -7.5 dB playback gain and -3 dBFS WAV peaks, this leaves room for the ambience.
+const STACK_HEADROOM: float = 2.8
 const WAV_GROUPS := {
 	"metal": 3, "hide": 3, "bone": 3, "bow": 3,
 	"fall_armor": 1, "fall_hound": 1, "fall_bone": 1,
 	"lift": 1, "drop": 1, "return": 1,
+	"pop": 1, "snap": 1, "start": 1, "breach": 1, "rite": 1,
 }
 const VOLUME_DB := {
-	"shot": -10.0, "hit": -11.0, "death": -9.0,
+	"shot": -7.5, "hit": -7.5, "death": -7.5,
 	"lift": -12.0, "drop": -11.0, "move": -14.0, "return": -12.0,
+	"pop": -9.0, "snap": -8.5,
 	"start": -11.0, "breach": -11.0, "rite": -11.0,
 }
 
@@ -29,14 +34,11 @@ func _ready() -> void:
 
 func _prepare_audio() -> void:
 	_load_effects()
-	_samples["start"] = [_render("start", 0.85)]
-	_samples["breach"] = [_render("breach", 0.62)]
-	_samples["rite"] = [_render("rite", 0.9)]
 	if _crypt == null:
-		_crypt = _render("crypt", 8.0, true)
+		_crypt = _render_ambient()
 	_ambient = AudioStreamPlayer.new()
 	_ambient.stream = _crypt
-	_ambient.volume_db = -13.0
+	_ambient.volume_db = AMBIENT_VOLUME_DB
 	add_child(_ambient)
 	_ambient.play()
 	_ambient.stream_paused = muted
@@ -133,8 +135,8 @@ func play(kind: String, target_kind: String = "") -> void:
 	player.stream = variants[index]
 	player.pitch_scale = randf_range(0.98, 1.02)
 	player.set_meta("base_volume_db", VOLUME_DB[kind])
-	# Reduce the sum as overlapping attacks build up. Keep the gain until the next attack.
-	var stack_db := -linear_to_db(maxf(1.0, (active + 1) / 1.5))
+	# Let sparse attacks through at full level and cap the gain sum as voices accumulate.
+	var stack_db := -linear_to_db(maxf(1.0, (active + 1) / STACK_HEADROOM))
 	player.volume_db = float(player.get_meta("base_volume_db")) + stack_db
 	for voice in _voices:
 		if voice.playing:
@@ -155,45 +157,36 @@ func _sample_group(kind: String, target_kind: String) -> String:
 				_: return "fall_bone"
 		"shot": return "bow"
 		"move": return "drop"
-		"start", "breach", "rite", "lift", "drop", "return": return kind
-		_: return ""
+		_: return kind if VOLUME_DB.has(kind) else ""
 
-static func _render(kind: String, duration: float, loop: bool = false) -> AudioStreamWAV:
-	var count := int(duration * RATE)
+static func _render_ambient() -> AudioStreamWAV:
+	const DURATION := 8.0
+	var count := int(DURATION * AMBIENT_RATE)
 	var data := PackedByteArray()
 	data.resize(count * 2)
 	var random := RandomNumberGenerator.new()
 	random.seed = 171
 	var wind := 0.0
 	for i in count:
-		var t := float(i) / RATE
-		var noise := random.randf_range(-1.0, 1.0)
-		wind = lerpf(wind, noise, 0.014)
-		var remaining := 1.0 - t / duration
-		var attack := minf(t * 130.0, 1.0)
-		var sample := 0.0
-		match kind:
-			"crypt":
-				var cycle := t / duration * TAU
-				var pulse := (0.75 + 0.25 * cos(cycle * 3.0))
-				sample = (0.27 * sin(TAU * 42.0 * t + 0.25 * sin(cycle)) +
-					0.16 * sin(TAU * 63.0 * t) + 0.08 * sin(TAU * 84.0 * t - sin(cycle))) * pulse
-				sample += wind * 1.35 * pow(sin(cycle * 0.5), 2.0)
-				var drip := fposmod(t + 0.20, 2.0)
-				sample += 0.095 * sin(TAU * 540.0 * drip) * exp(-22.0 * drip) * minf(drip * 70.0, 1.0)
-			"start", "breach":
-				sample = (sin(TAU * (62.0 - 15.0 * t) * t) * 0.56 +
-					sin(TAU * 126.0 * t) * 0.21 + noise * exp(-18.0 * t) * 0.12) * attack * pow(remaining, 1.8)
-			"rite":
-				var frequency := 246.0
-				sample = (sin(TAU * frequency * t) * 0.34 + sin(TAU * frequency * 1.5 * t) * 0.19 +
-					sin(TAU * frequency * 2.01 * t) * 0.09) * attack * pow(remaining, 2.1)
+		var t := float(i) / AMBIENT_RATE
+		var cycle := t / DURATION * TAU
+		wind = lerpf(wind, random.randf_range(-1.0, 1.0), 0.06)
+		var swell := 0.7 + 0.3 * cos(cycle)
+		var sample := (
+			0.035 * sin(TAU * 42.0 * t) +
+			0.095 * sin(TAU * 112.0 * t + 0.25 * sin(cycle)) +
+			0.075 * sin(TAU * 168.0 * t) +
+			0.045 * sin(TAU * 252.0 * t - 0.3 * sin(cycle))
+		) * swell
+		sample += wind * 0.24 * pow(sin(cycle * 0.5), 2.0)
+		var drip := fposmod(t + 0.55, 4.0)
+		sample += (0.075 * sin(TAU * 672.0 * drip) + 0.025 * sin(TAU * 1008.0 * drip)) \
+			* exp(-16.0 * drip) * minf(drip * 80.0, 1.0)
 		data.encode_s16(i * 2, int(clampf(sample, -1.0, 1.0) * 28000))
 	var stream := AudioStreamWAV.new()
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate = RATE
+	stream.mix_rate = AMBIENT_RATE
 	stream.data = data
-	if loop:
-		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		stream.loop_end = count
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_end = count
 	return stream

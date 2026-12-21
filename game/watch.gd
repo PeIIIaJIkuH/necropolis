@@ -14,6 +14,11 @@ const DARK := Color("#17131f")
 const BORDER := Color("#685240")
 const CONTACT_SPACING := 36.0
 const CONTACT_SPREAD_SPEED := 108.0
+const RECOIL_DURATION := 0.65
+const RECOIL_SNAP_TIME := 0.48
+const RECOIL_VOLLEY_INTERVAL := 5
+const ARROW_BLEND_DISTANCE := 160.0
+const ARROW_SPREAD_START := Run.ARROW_SPEED * Run.STEP * 2.0
 const RITUAL_NAMES: Array[String] = ["Воскресить", "Призвать", "Усилить"]
 const RECRUITS: Array[String] = ["sword", "guard", "archer"]
 
@@ -27,6 +32,9 @@ var sound := WatchAudio.new()
 var lift := preload("res://game/lift.gd").new()
 var hud := HUD.new()
 var contact_offsets: Dictionary[int, float] = {}
+var _recoil_volley_counts: Dictionary[int, int] = {}
+var _recoil_actor_id := 0
+var _recoil_started := 0.0
 
 var time: float = 0.0
 var selected: int = 0
@@ -112,6 +120,7 @@ func _restart() -> void:
 	run.enemy_speed_scale = enemy_speed_multiplier
 	run.reset()
 	contact_offsets.clear()
+	_reset_recoil()
 	effects.clear()
 	sound.clear()
 	selected = 0
@@ -281,16 +290,56 @@ func _click(cell: Vector2i) -> void:
 func _physics_process(_delta: float) -> void:
 	if run.phase != Run.Phase.BATTLE:
 		return
+	var previous_time := run.elapsed
 	run.tick()
 	_update_contact_offsets()
 	if run.phase == Run.Phase.BATTLE:
+		_update_recoil(previous_time)
 		return
+	_reset_recoil()
 	resolution_time = time
 	if run.phase == Run.Phase.RITUAL:
 		_select_rite(0 if not run.graves.is_empty() else 1)
 	if run.phase == Run.Phase.VICTORY:
 		sound.play("rite")
 	_sync()
+
+func _reset_recoil() -> void:
+	_recoil_actor_id = 0
+	_recoil_started = 0.0
+	_recoil_volley_counts.clear()
+
+func _start_recoil(event: Dictionary) -> void:
+	if not event["upgraded_volley_start"]:
+		return
+	var actor_id: int = event["actor_id"]
+	var prior_volleys: int = _recoil_volley_counts.get(actor_id, 0)
+	_recoil_volley_counts[actor_id] = prior_volleys + 1
+	if _recoil_actor_id != 0 or prior_volleys % RECOIL_VOLLEY_INTERVAL != 0:
+		return
+	_recoil_actor_id = actor_id
+	_recoil_started = run.elapsed
+	sound.play("pop")
+
+func _recoil_age(unit: Run.Fighter) -> float:
+	if unit.id != _recoil_actor_id or run.phase != Run.Phase.BATTLE:
+		return -1.0
+	# A fresh windup takes over from the previous shot's recovery.
+	if unit.hp <= 0 or (unit.attack > 0.0 and unit.attack < Run.RELEASE):
+		return -1.0
+	var age := run.elapsed - _recoil_started
+	return age if age <= RECOIL_DURATION else -1.0
+
+func _update_recoil(previous_time: float) -> void:
+	if _recoil_actor_id == 0:
+		return
+	var archer := run.find_fighter(run.allies, _recoil_actor_id)
+	if archer == null or _recoil_age(archer) < 0.0:
+		_recoil_actor_id = 0
+		return
+	var snap_time := _recoil_started + RECOIL_SNAP_TIME
+	if previous_time < snap_time and run.elapsed >= snap_time:
+		sound.play("snap")
 
 func _update_contact_offsets() -> void:
 	var ranks: Dictionary[int, int] = {}
@@ -330,9 +379,15 @@ func _battle_event(event: Dictionary) -> void:
 		sound.play("breach")
 	elif kind == "shot":
 		sound.play("shot")
+		_start_recoil(event)
 		return
 	else:
 		sound.play("death" if event["fatal"] else "hit", event["target_kind"])
+		if event["fatal"] and not event["enemy"] and event["target_kind"] == "archer":
+			var actor_id: int = event["target_id"]
+			_recoil_volley_counts.erase(actor_id)
+			if actor_id == _recoil_actor_id:
+				_recoil_actor_id = 0
 	event["start"] = time
 	event["seed"] = rng.randi_range(0, 200)
 	effects.append(event)
@@ -374,7 +429,8 @@ func _draw() -> void:
 		var feet := _feet(unit)
 		feet_by_id[unit.id] = feet
 		var moving := run.phase == Run.Phase.BATTLE and unit.moving
-		art.draw_actor(self, unit.kind, feet, time + unit.id * 0.23, unit.attack, unit.hurt, moving)
+		art.draw_actor(self, unit.kind, feet, time + unit.id * 0.23, unit.attack, unit.hurt,
+			moving, unit.id, _recoil_age(unit))
 	_draw_arrows()
 	for unit in on_field:
 		if feet_by_id.has(unit.id):
@@ -482,12 +538,22 @@ func _draw_arrows() -> void:
 	for arrow in run.arrows:
 		if arrow.delay >= 0.0:
 			continue
-		var tip := Vector2(arrow.x, _lane_y(arrow.lane) - 7.0 + arrow.offset)
+		var tip := _arrow_tip(arrow)
 		var tail := tip - Vector2(48.0, 0.0)
 		draw_line(tail, tip, Color(TEAL, 0.2), 7.0, true)
 		draw_line(tip - Vector2(29.0, 0.0), tip, TEAL, 2.0, true)
 		draw_line(tip - Vector2(8.0, -3.0), tip, BONE, 2.0, true)
 		draw_line(tip - Vector2(8.0, 3.0), tip, BONE, 2.0, true)
+
+func _arrow_tip(arrow: Run.Arrow) -> Vector2:
+	var feet := Vector2(arrow.shooter_x, _lane_y(arrow.lane) + 31.0)
+	var release_tip := art.arrow_release_tip(feet)
+	var start_x := arrow.shooter_x + Run.ARROW_SPAWN_OFFSET
+	var distance := arrow.x - start_x
+	var alignment := smoothstep(0.0, ARROW_BLEND_DISTANCE, distance)
+	var spread := smoothstep(ARROW_SPREAD_START, ARROW_BLEND_DISTANCE, distance)
+	return Vector2(lerpf(release_tip.x + distance, arrow.x, alignment),
+		release_tip.y + arrow.offset * spread)
 
 func _draw_health(unit: Run.Fighter, feet: Vector2) -> void:
 	var ally := unit.slot >= 0

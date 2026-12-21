@@ -1,13 +1,13 @@
 extends RefCounted
 
 const INK := Color("#11121b")
-const JOINT := Color("#191a22")
+const JOINT := Color("#211e30")
 const LAVENDER := Color("#484064")
-const FLOOR := Color("#282931")
+const FLOOR := Color("#2c2c40")
 const PAINT := Color("#302b46")
 const LIGHT := Color("#665675")
-const SHADOW := Color("#181b2b")
-const MOON := Color("#819bb8")
+const SHADOW := Color("#1b1d32")
+const MOON := Color("#879dc4")
 # Window projections share a light direction, with shorter pools at the far end.
 const WINDOW_LIGHT := [
 	Vector4(365, 169, 44, 126),
@@ -18,10 +18,10 @@ const TARNISH := Color("#71605e")
 const BRASS := Color("#a17b5e")
 const OCHRE := Color("#cf9362")
 const STONE := [
-	Color("#30313a"), Color("#34343d"), Color("#353640"), Color("#30323c"),
-	Color("#33363d"), Color("#363640"), Color("#33363d")
+	Color("#343952"), Color("#3c3853"), Color("#393e58"), Color("#333750"),
+	Color("#383c53"), Color("#403c57"), Color("#363a51")
 ]
-const GRASS := [Color("#29353d"), Color("#38444a"), Color("#454b55")]
+const GRASS := [Color("#293d41"), Color("#3d5352"), Color("#4c605c")]
 const LAMPS := [Vector2i(88, 58), Vector2i(88, 103), Vector2i(88, 153),
 	Vector2i(88, 203), Vector2i(88, 253), Vector2i(88, 297),
 	Vector2i(512, 108), Vector2i(512, 208), Vector2i(616, 291)]
@@ -51,6 +51,7 @@ func bake() -> ImageTexture:
 		var spill := Vector2i(13 if lamp.x < 100 else -12, 4)
 		_light(lamp + spill, Vector2i(67, 31), Color("#be7845"), 0.64)
 		_light(lamp + Vector2i(spill.x / 2, 2), Vector2i(38, 20), Color("#f6af62"), 0.62)
+	_courtyard_growth()
 	for lamp: Vector2i in LAMPS:
 		_candlestick(lamp)
 	for candle in ALTAR_CANDLES:
@@ -114,8 +115,8 @@ func _pavement() -> void:
 			_grass(Vector2i(x + 4, y + 1))
 	for row in range(5):
 		var y := 69 + row * 50
-		_box(286, y - 18, 340, 1, Color("#393b43"))
-		_box(286, y + 19, 340, 1, Color("#292b34"))
+		_box(286, y - 18, 340, 1, Color("#3c3e56"))
+		_box(286, y + 19, 340, 1, Color("#2d3046"))
 		for x in [294, 505]:
 			_poly(Vector2i(x, y), [Vector2i(-5, 0), Vector2i(0, -3), Vector2i(5, 0),
 				Vector2i(0, 3)], Color("#39334f"))
@@ -185,25 +186,25 @@ func _slab(x: int, y: int, column: int) -> void:
 		Vector2i(-29, 16)], INK)
 	_poly(at, [Vector2i(-28, -16), Vector2i(-24, -20), Vector2i(23, -20),
 		Vector2i(27, -16), Vector2i(27, 14), Vector2i(23, 18), Vector2i(-24, 18),
-		Vector2i(-28, 14)], Color("#57525c"))
+		Vector2i(-28, 14)], Color("#5e5973"))
 	_poly(at, [Vector2i(-25, -14), Vector2i(-21, -18), Vector2i(20, -18),
 		Vector2i(24, -14), Vector2i(24, 12), Vector2i(20, 16), Vector2i(-21, 16),
-		Vector2i(-25, 12)], Color("#3e3d46"))
-	_box(x - 22, y - 20, 44, 1, Color("#77717b"))
-	_box(x - 24, y + 17, 48, 1, Color("#24222c"))
-	_box(x - 21, y - 15, 42, 1, Color("#292932"))
-	_box(x - 21, y + 13, 42, 1, Color("#5a535c"))
+		Vector2i(-25, 12)], Color("#46445b"))
+	_box(x - 22, y - 20, 44, 1, Color("#7b758f"))
+	_box(x - 24, y + 17, 48, 1, Color("#282338"))
+	_box(x - 21, y - 15, 42, 1, Color("#2e2d42"))
+	_box(x - 21, y + 13, 42, 1, Color("#605872"))
 	for side in [-1, 1]:
 		for end in [-1, 1]:
 			var corner := Vector2i(x + side * 21, y + end * 13)
 			_box(corner.x - 1, corner.y - 1, 3, 3, Color("#55506a"))
 			_pixel(corner, TARNISH)
-	_emblem(at + Vector2i(0, 1), column, Color("#615964"))
-	_emblem(at, column, Color("#252630"))
+	_emblem(at + Vector2i(0, 1), column, Color("#665d79"))
+	_emblem(at, column, Color("#28293b"))
 	for i in range(17):
 		var fleck := Vector2i(_rng.randi_range(-21, 21), _rng.randi_range(-12, 12))
 		if absi(fleck.x) > 13 or absi(fleck.y) > 9:
-			_pixel(at + fleck, Color("#433b54"))
+			_pixel(at + fleck, Color("#4b425f"))
 	var crack := at + Vector2i(_rng.randi_range(-20, 13), 14)
 	_trace(crack, crack + Vector2i(4, -3), Color("#292437"))
 	_trace(crack + Vector2i(4, -3), crack + Vector2i(6, -2), Color("#292437"))
@@ -341,6 +342,28 @@ func _grass(at: Vector2i) -> void:
 		var dx := _rng.randi_range(-5, 5)
 		var dy := _rng.randi_range(2, 7)
 		_trace(at + Vector2i(roundi(dx / 3.0), 0), at + Vector2i(dx, -dy), GRASS[i % 3])
+
+
+func _courtyard_growth() -> void:
+	for at: Vector2i in [Vector2i(30, 112), Vector2i(61, 265), Vector2i(311, 94)]:
+		_trace(at + Vector2i(-5, 0), at + Vector2i(5, 0), JOINT)
+		_trace(at, at + Vector2i(1, -5), Color("#577666"))
+		_trace(at + Vector2i(0, -2), at + Vector2i(-3, -3), Color("#456053"))
+		_trace(at + Vector2i(1, -3), at + Vector2i(4, -4), Color("#637c63"))
+		_box(at.x - 1, at.y - 6, 5, 2, Color("#be9652"))
+		_box(at.x, at.y - 7, 3, 1, Color("#e4cb79"))
+		_pixel(at + Vector2i(1, -6), Color("#f2d894"))
+
+	var at := Vector2i(613, 198)
+	_light(at + Vector2i(0, -3), Vector2i(12, 8), Color("#ce9867"), 0.27)
+	_box(at.x - 6, at.y, 13, 1, JOINT)
+	_box(at.x, at.y - 4, 2, 4, Color("#aa9994"))
+	_box(at.x - 3, at.y - 6, 8, 2, Color("#a66e61"))
+	_box(at.x - 1, at.y - 8, 4, 2, Color("#d39a76"))
+	_pixel(at + Vector2i(1, -7), Color("#edd1a4"))
+	_box(at.x + 6, at.y - 2, 1, 3, Color("#aa9994"))
+	_box(at.x + 4, at.y - 3, 5, 2, Color("#a66e61"))
+	_box(at.x + 5, at.y - 4, 3, 1, Color("#d39a76"))
 
 
 func _foreground() -> void:

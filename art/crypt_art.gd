@@ -12,6 +12,17 @@ const MINT := Color("#8ae8d2")
 const JADE := Color("#4b9f96")
 const WARM := Color("#e09654")
 const CREAM := Color("#fff0b4")
+const BONES := Color("#f0d8bb")
+const BONE_LIGHT := Color("#fff4d6")
+const BONE_SHADE := Color("#b89ab1")
+const SOCKET := Color("#2c2235")
+const SCARF := Color("#c74957")
+const HOOD := Color("#715182")
+const ALLIES := ["sword", "archer", "guard"]
+const BOW_TIP := Vector2i(26, -19)
+const BOW_RELEASE := 0.55
+const BOW_SECOND_DELAY := 0.115
+const BOW_HOLD_PHASE := BOW_RELEASE + BOW_SECOND_DELAY / 0.48
 const KNIGHT_STRIDE := 64.0
 const KNIGHT_SUPPORT := 0.64
 const KNIGHT_SETTLE := 0.14
@@ -30,6 +41,10 @@ var _court: ImageTexture
 var _portraits := {}
 var _legs := {}
 var _guard_shield: Array[ImageTexture]
+var _skulls := {}
+var _jaws := {}
+var _ribcage: Array[ImageTexture]
+var _pelvis: Array[ImageTexture]
 var _knight_shield: Array[ImageTexture]
 var _arena_time := 0.0
 var _knight_tracks: Dictionary[int, KnightTrack] = {}
@@ -73,8 +88,10 @@ func draw_arena(canvas: CanvasItem, time: float) -> void:
 
 
 # Moving enables the hound's gallop and the knight's walk.
+
+
 func draw_actor(canvas: CanvasItem, kind: String, feet: Vector2, time: float, attack: float,
-		hurt: float, moving: bool = false) -> void:
+		hurt: float, moving: bool = false, actor_id: int = 0, recoil_age: float = -1.0) -> void:
 	if kind not in KINDS:
 		return
 	_setup(canvas)
@@ -92,37 +109,24 @@ func draw_actor(canvas: CanvasItem, kind: String, feet: Vector2, time: float, at
 		return
 	_cache_actor(kind)
 	if kind == "knight":
-		_knight(canvas, origin, feet, time, idle, wind, strike, flash, moving)
+		_knight(canvas, origin, feet, actor_id, idle, wind, strike, flash, moving)
 		return
-
-	var body_x := int(round(strike * 3.0 - wind * 2.0))
-	var body_y := -int(round((idle + 1.0) * 0.7 + wind))
+	var chest := Vector2i(roundi(strike * 3.0 - wind * 2.0), -roundi((idle + 1.0) * 0.7 + wind))
+	if kind in ALLIES:
+		_skeleton(canvas, origin, kind, chest, time, phase, wind, strike, flash, recoil_age)
+		return
 	var legs: Array[ImageTexture] = _legs[kind]
 	var torso: Array[ImageTexture] = _portraits[kind]
-	var tall := kind == "necromancer"
-	var hem := 17 if tall else 9
-	var left := -15 if tall else -11
-	var top := -hem - torso[0].get_height() + body_y
-	var torso_at := Vector2i(left + body_x, top)
-	var chest := Vector2i(body_x, body_y)
 	# The lower sprite extends behind the moving waist. Its sole stays at the same anchor.
-	_sprite(canvas, legs, origin, Vector2i(-10 if not tall else -15, -legs[0].get_height()), 1, flash)
+	_sprite(canvas, legs, origin, Vector2i(-15, -legs[0].get_height()), 1, flash)
+	var torso_at := chest + Vector2i(-15, -17 - torso[0].get_height())
 	_sprite(canvas, torso, origin, torso_at, 1, flash)
-	match kind:
-		"archer":
-			_bow(canvas, origin, chest, phase, wind, strike, flash)
-		"guard":
-			_spear(canvas, origin, chest + Vector2i(3, -20), wind, strike, flash)
-			var shield_at := chest + Vector2i(-1 + roundi(strike * 3 - wind * 2),
-				-25 - roundi(wind * 3) + roundi(strike * 2))
-			_sprite(canvas, _guard_shield, origin, shield_at, 1, flash)
-		"sword":
-			_blade(canvas, origin, 1, chest + Vector2i(4, -20), wind, strike, flash, false)
-		"necromancer":
-			_staff(canvas, origin, chest, time, wind, strike, flash)
+	_staff(canvas, origin, chest, time, wind, strike, flash)
 
 
 func draw_lifted(canvas: CanvasItem, kind: String, grip: Vector2, time: float, swing: float) -> void:
+	if kind not in ALLIES:
+		return
 	_setup(canvas)
 	_cache_actor(kind)
 	var wobble := sin(time * 8.4) * 0.16 + sin(time * 15.0) * 0.04
@@ -135,32 +139,29 @@ func draw_lifted(canvas: CanvasItem, kind: String, grip: Vector2, time: float, s
 	_grasp(canvas, anchor, false)
 	var body := Transform2D(swing + wobble, Vector2.ONE * 1.18, 0.0, anchor)
 	canvas.draw_set_transform_matrix(body)
-	var sleeve := Color("#a65065") if kind == "sword" else Color("#687f99") if kind == "guard" else Color("#89718a")
+	var chest := Vector2i(5, 9)
+	_skeleton_cloth(canvas, Vector2.ZERO, kind, chest, time * 2.5, 0.7)
 	for side: int in [-1, 1]:
 		var kick := sin(time * 21.0 + (PI if side < 0 else 0.0))
-		var hip := Vector2i(side * 4, 13)
-		var knee := hip + Vector2i(side * (3 + roundi(3 * kick)), 7 - roundi(kick * 3))
-		var ankle := knee + Vector2i(roundi(kick * 5), 6 + roundi(kick * 2))
-		var toe := ankle + Vector2i(4, roundi(kick * 2))
-		_line(canvas, Vector2.ZERO, hip, knee, 6, INK, 1)
-		_line(canvas, Vector2.ZERO, knee, ankle, 5, INK, 1)
-		_line(canvas, Vector2.ZERO, hip, knee, 4, sleeve.darkened(0.38), 1)
-		_line(canvas, Vector2.ZERO, knee, ankle, 2, sleeve.lightened(0.18), 1)
-		_dot(canvas, Vector2.ZERO, knee, 3, sleeve, 1)
-		_line(canvas, Vector2.ZERO, ankle, toe, 4, INK, 1)
-		_line(canvas, Vector2.ZERO, ankle, toe, 2, Color("#988087"), 1)
+		var hip := chest + Vector2i(side * 4, 10)
+		var knee := hip + Vector2i(side * (3 + roundi(3 * kick)), 5 - roundi(kick * 3))
+		var ankle := knee + Vector2i(roundi(kick * 5), 5 + roundi(kick * 2))
+		_bone_leg(canvas, Vector2.ZERO, hip, knee, ankle, kick, side > 0, 0.0)
 	var rear_wave := sin(time * 16.0 + 1.6)
-	var rear := Vector2i(-15 - roundi(rear_wave * 3), 3 - roundi(rear_wave * 8))
-	_arm(canvas, Vector2.ZERO, Vector2i(-4, 2), Vector2i(-12, 8), rear, sleeve.darkened(0.25), EDGE, 1, 0.0)
-	_sprite(canvas, _portraits[kind], Vector2.ZERO, Vector2i(-10, -11), 1, 0.0)
+	var rear := Vector2i(-11 - roundi(rear_wave * 3), 4 - roundi(rear_wave * 7))
+	_bone_arm(canvas, Vector2.ZERO, chest + Vector2i(-5, 1), Vector2i(-7, 13), rear, false, 0.0)
+	_skeleton_body(canvas, Vector2.ZERO, kind, chest, time, 0.0, 0.0, true)
 	var wave := sin(time * 17.0)
-	var hand := Vector2i(14 + roundi(wave * 3.0), 9 - roundi(wave * 9.0))
-	_arm(canvas, Vector2.ZERO, Vector2i(3, 1), Vector2i(10, 10 - roundi(wave * 4.0)),
-		hand, sleeve, EDGE, 1, 0.0)
+	var hand := Vector2i(17 + roundi(wave * 3.0), 13 - roundi(wave * 9.0))
+	if kind == "guard":
+		hand += Vector2i(4, 3)
+	_bone_arm(canvas, Vector2.ZERO, chest + Vector2i(5, 2), Vector2i(12, 18 - roundi(wave * 4.0)),
+		hand, true, 0.0)
 	if kind == "guard":
 		canvas.draw_set_transform_matrix(body * Transform2D(rear_wave * 0.3, Vector2(rear) * 2.0))
-		_sprite(canvas, _guard_shield, Vector2.ZERO, Vector2i(-7, -9), 1, 0.0)
-	canvas.draw_set_transform_matrix(body * Transform2D(wave * 0.6, Vector2(hand) * 2.0))
+		_sprite(canvas, _guard_shield, Vector2.ZERO, Vector2i(-18, -10), 1, 0.0)
+		_shield_grip(canvas, Vector2.ZERO, Vector2i.ZERO, 0.0)
+	canvas.draw_set_transform_matrix(body * Transform2D(wave * 0.46, Vector2(hand) * 2.0))
 	_lift_weapon(canvas, kind)
 	canvas.draw_set_transform(Vector2.ZERO)
 	_grasp(canvas, anchor, true)
@@ -238,11 +239,22 @@ func _setup(canvas: CanvasItem) -> void:
 
 
 func _cache_actor(kind: String) -> void:
-	if _portraits.has(kind):
+	if _portraits.has(kind) or _skulls.has(kind):
 		return
 	var painter := Sprites.new()
+	if kind in ALLIES:
+		_skulls[kind] = painter.bake(Sprites.SKULLS[kind], Sprites.SKELETON_PALETTE)
+		_jaws[kind] = painter.bake(Sprites.JAWS[kind], Sprites.SKELETON_PALETTE)
+		if _ribcage.is_empty():
+			_ribcage = painter.bake(Sprites.RIBCAGE, Sprites.SKELETON_PALETTE)
+			_pelvis = painter.bake(Sprites.PELVIS, Sprites.SKELETON_PALETTE)
+		if kind == "guard":
+			_guard_shield = painter.bake(Sprites.GUARD_SHIELD, Sprites.GUARD_SHIELD_PALETTE)
+		return
 	_portraits[kind] = painter.bake(Sprites.BODIES[kind], Sprites.PALETTES[kind], kind == "knight")
-	if Sprites.LEGS.has(kind):
+	if kind == "knight":
+		_knight_shield = painter.bake(Sprites.KNIGHT_SHIELD, Sprites.PALETTES[kind], true)
+	else:
 		var rows: Array = Sprites.LEGS[kind]
 		var seam: String = rows[0]
 		# Inset the underlap so it cannot add an outline beyond the upper costume.
@@ -251,11 +263,6 @@ func _cache_actor(kind: String) -> void:
 		var overlap := seam.substr(first + 2, last - first - 4)
 		var join := ".".repeat(first + 2) + overlap + ".".repeat(seam.length() - last + 2)
 		_legs[kind] = painter.bake([join, join, join] + rows, Sprites.PALETTES[kind])
-	match kind:
-		"guard":
-			_guard_shield = painter.bake(Sprites.GUARD_SHIELD, Sprites.GUARD_SHIELD_PALETTE)
-		"knight":
-			_knight_shield = painter.bake(Sprites.KNIGHT_SHIELD, Sprites.PALETTES[kind], true)
 
 
 func _soft_texture(size: Vector2i, mist: bool) -> ImageTexture:
@@ -273,6 +280,10 @@ func _soft_texture(size: Vector2i, mist: bool) -> ImageTexture:
 
 func _snap(point: Vector2) -> Vector2:
 	return (point / 2.0).round() * 2.0
+
+
+func arrow_release_tip(feet: Vector2) -> Vector2:
+	return _snap(feet) + Vector2(BOW_TIP) * 2.0 + Vector2.ONE
 
 
 func _halo(canvas: CanvasItem, center: Vector2, size: Vector2, color: Color, alpha: float) -> void:
@@ -367,37 +378,229 @@ func _arm(canvas: CanvasItem, origin: Vector2, shoulder: Vector2i, elbow: Vector
 	_dot(canvas, origin, hand + Vector2i(0, -1), 1, glove.lightened(0.32), facing)
 
 
-func _bow(canvas: CanvasItem, origin: Vector2, chest: Vector2i, phase: float,
-		wind: float, strike: float, flash: float) -> void:
-	var aim := smoothstep(0.0, 0.29, phase) * (1.0 - smoothstep(0.74, 1.0, phase))
-	var pull := smoothstep(0.11, 0.545, phase) * (1.0 - smoothstep(0.545, 0.575, phase))
-	var grip := chest + Vector2i(11 + roundi(8 * aim - 4 * strike), -17 - roundi(9 * aim))
-	var top := grip + Vector2i(-3 - roundi(wind * 3), -13)
-	var bottom := grip + Vector2i(-3 - roundi(wind * 3), 13)
-	var nock := grip + Vector2i(-4 - roundi(pull * 13) + roundi(strike * 2), 0)
-	var shoulder := chest + Vector2i(2, -23)
-	_arm(canvas, origin, shoulder, shoulder + Vector2i(5, 5), grip,
-		Color("#68516e"), Color("#d1a986"), 1, flash)
-	_line(canvas, origin, top, nock, 1, Color("#b5a6a9"), 1)
-	_line(canvas, origin, nock, bottom, 1, Color("#b5a6a9"), 1)
-	var stave := [top, grip + Vector2i(1, -9), grip + Vector2i(2, -5), grip,
-		grip + Vector2i(2, 5), grip + Vector2i(1, 9), bottom]
-	for i in range(stave.size() - 1):
+func _skeleton(canvas: CanvasItem, origin: Vector2, kind: String, body: Vector2i, time: float,
+		phase: float, wind: float, strike: float, flash: float, recoil_age: float) -> void:
+	var gag := kind == "archer" and recoil_age >= 0.0 and recoil_age < 0.65
+	var surprise := 1.0 - smoothstep(0.48, 0.65, recoil_age) if gag else 0.0
+	var chest := body + Vector2i(0, -20)
+	if gag:
+		chest = Vector2i(roundi(-2.0 * surprise), -20 - roundi(surprise))
+	_skeleton_cloth(canvas, origin, kind, chest, time, wind + strike)
+	var spread := 6 if kind == "guard" else 4
+	var hips := chest + Vector2i(0, 11)
+	_bone_leg(canvas, origin, hips + Vector2i(-3, 1), Vector2i(-spread, -6), Vector2i(-spread - 1, -3),
+		0.0, false, flash)
+	_bone_leg(canvas, origin, hips + Vector2i(3, 1), Vector2i(spread - 1 + roundi(strike * 2), -6),
+		Vector2i(spread, -3), 0.0, true, flash)
+	match kind:
+		"sword":
+			var boast := roundi(2.0 * sin(time * 3.8))
+			_bone_arm(canvas, origin, chest + Vector2i(-4, 1), chest + Vector2i(-9, 5),
+				chest + Vector2i(-7, 8 - boast), false, flash)
+	_skeleton_body(canvas, origin, kind, chest, time, flash, surprise, false, wind)
+	match kind:
+		"sword":
+			_blade(canvas, origin, 1, chest + Vector2i(5, 0), wind, strike, flash, false)
+		"guard":
+			_spear(canvas, origin, chest + Vector2i(6, 1), wind, strike, flash)
+			var grip := chest + Vector2i(-5 - roundi(strike * 2 - wind), 4 - roundi(wind * 2))
+			_bone_arm(canvas, origin, chest + Vector2i(-5, 1), chest + Vector2i(-10, 6), grip, true, flash)
+			_sprite(canvas, _guard_shield, origin, grip + Vector2i(-18, -11), 1, flash)
+			_shield_grip(canvas, origin, grip, flash)
+		"archer":
+			_bow(canvas, origin, chest, time, phase, flash, recoil_age if gag else -1.0)
+
+
+func _shield_grip(canvas: CanvasItem, origin: Vector2, grip: Vector2i, flash: float) -> void:
+	_dot(canvas, origin, grip, 4, INK, 1)
+	_line(canvas, origin, grip + Vector2i(-2, -1), grip + Vector2i(1, 0), 2, BONES.lerp(EDGE, flash), 1)
+	_dot(canvas, origin, grip + Vector2i(-2, -1), 1, BONE_LIGHT, 1)
+	_dot(canvas, origin, grip + Vector2i(-1, 1), 1, BONE_SHADE, 1)
+
+
+func _skeleton_cloth(canvas: CanvasItem, origin: Vector2, kind: String, chest: Vector2i,
+		time: float, effort: float) -> void:
+	var sway := sin(time * 6.1)
+	match kind:
+		"sword":
+			var knot := chest + Vector2i(-4, -2)
+			var fold := chest + Vector2i(-10, roundi(sway) - 2)
+			var tip := chest + Vector2i(-17 - roundi(effort * 2.0), roundi(sway * 2.0 - effort * 5.0))
+			_line(canvas, origin, knot, fold, 5, INK, 1)
+			_line(canvas, origin, fold, tip, 5, INK, 1)
+			_line(canvas, origin, knot, fold, 3, SCARF.lightened(0.25), 1)
+			_line(canvas, origin, fold, tip, 3, SCARF, 1)
+			_line(canvas, origin, fold, tip + Vector2i(3, 4), 2, SCARF.darkened(0.25), 1)
+		"archer":
+			var hem := chest + Vector2i(-10, 5 + roundi(sway))
+			_line(canvas, origin, chest + Vector2i(-7, -7), hem, 7, INK, 1)
+			_line(canvas, origin, chest + Vector2i(-7, -7), hem, 5, HOOD.darkened(0.24), 1)
+			_line(canvas, origin, chest + Vector2i(-7, -6), hem + Vector2i(-1, -1), 2, HOOD, 1)
+
+
+func _skeleton_body(canvas: CanvasItem, origin: Vector2, kind: String, chest: Vector2i, time: float,
+		flash: float, surprise: float, lifted: bool, effort: float = 0.0) -> void:
+	var bob := roundi(sin(time * 4.1 + 1.8) * 0.58)
+	var head := chest + Vector2i(-9 - roundi(surprise * 2.0), -18 + bob)
+	if kind == "guard":
+		head += Vector2i(0, -1)
+	_line(canvas, origin, chest + Vector2i(1, -6), chest + Vector2i(1, 2), 3, BONE_SHADE, 1)
+	_sprite(canvas, _ribcage, origin, chest + Vector2i(-7, 0), 1, flash)
+	_sprite(canvas, _pelvis, origin, chest + Vector2i(-5, 9), 1, flash)
+	if kind == "sword":
+		_line(canvas, origin, chest + Vector2i(-6, -1), chest + Vector2i(4, -2), 3, SCARF, 1)
+		_dot(canvas, origin, chest + Vector2i(-5, -2), 3, SCARF.lightened(0.22), 1)
+	elif kind == "archer":
+		_dot(canvas, origin, chest + Vector2i(-5, 0), 3, HOOD.lightened(0.14), 1)
+	else:
+		_dot(canvas, origin, chest + Vector2i(-5, 0), 4, Color("#557987"), 1)
+	var jaw_y := roundi(surprise * 3.0 + effort + (1.6 if lifted else 0.0)
+		+ maxf(0.0, sin(time * (14.0 if lifted else 4.5)) * 0.85))
+	var jaw := head + Vector2i(4 if kind != "archer" else 6, (15 if kind == "guard" else 14) + jaw_y)
+	_sprite(canvas, _skulls[kind], origin, head, 1, flash)
+	var hinge := jaw - Vector2i(0, jaw_y + 2)
+	if jaw_y > 0:
+		canvas.draw_rect(Rect2(origin + Vector2((hinge + Vector2i(2, 1)) * 2),
+			Vector2(2 * (10 if kind != "archer" else 8), 2 * (jaw_y + 1))), SOCKET)
+	_line(canvas, origin, hinge + Vector2i(1, 0), jaw + Vector2i(1, 2), 2, BONE_SHADE, 1)
+	_sprite(canvas, _jaws[kind], origin, jaw, 1, flash)
+	var blink := fposmod(time + (0.8 if kind == "archer" else 0.0), 3.7) > 3.59
+	if not blink or lifted or surprise > 0.1:
+		var left_eye := Vector2i(6, 8)
+		var right_eye := Vector2i(14, 8)
+		if kind == "guard":
+			left_eye = Vector2i(9, 10)
+			right_eye = Vector2i(15, 9)
+		elif kind == "archer":
+			left_eye = Vector2i(9, 7)
+			right_eye = Vector2i(15, 8)
+		var glance := Vector2i(-1 if surprise > 0.3 else roundi(sin(time * 2.1) * 0.68), 0)
+		_dot(canvas, origin, head + left_eye + glance, 1, MINT.lerp(EDGE, flash), 1)
+		_dot(canvas, origin, head + right_eye + glance, 1, MINT.lerp(EDGE, flash), 1)
+
+
+func _bone_segment(canvas: CanvasItem, origin: Vector2, start: Vector2i, end: Vector2i,
+		lit: bool, flash: float) -> void:
+	var rim := (BONES if lit else BONE_SHADE).lerp(EDGE, flash)
+	_line(canvas, origin, start, end, 4, INK, 1)
+	_line(canvas, origin, start, end, 2, rim, 1)
+	_dot(canvas, origin, start, 3, rim, 1)
+	_dot(canvas, origin, end, 3, rim, 1)
+	if lit:
+		_line(canvas, origin, start - Vector2i(1, 0), end - Vector2i(1, 0), 1, BONE_LIGHT, 1)
+
+
+func _bone_forearm(canvas: CanvasItem, origin: Vector2, elbow: Vector2i, hand: Vector2i,
+		lit: bool, flash: float) -> void:
+	_bone_segment(canvas, origin, elbow, hand, lit, flash)
+	var finger := Vector2i(1 if hand.x >= elbow.x else -1, 1)
+	_dot(canvas, origin, hand, 3, INK, 1)
+	_dot(canvas, origin, hand, 2, BONES.lerp(EDGE, flash), 1)
+	_dot(canvas, origin, hand + finger, 1, BONE_LIGHT, 1)
+
+
+func _bone_arm(canvas: CanvasItem, origin: Vector2, shoulder: Vector2i, elbow: Vector2i,
+		hand: Vector2i, lit: bool, flash: float) -> void:
+	_bone_segment(canvas, origin, shoulder, elbow, lit, flash)
+	_bone_forearm(canvas, origin, elbow, hand, lit, flash)
+
+
+func _bone_leg(canvas: CanvasItem, origin: Vector2, hip: Vector2i, knee: Vector2i,
+		ankle: Vector2i, kick: float, lit: bool, flash: float) -> void:
+	var toe := ankle + Vector2i(3, 1 + roundi(kick * 1.8))
+	_bone_segment(canvas, origin, hip, knee, lit, flash)
+	_bone_segment(canvas, origin, knee, ankle, lit, flash)
+	_dot(canvas, origin, knee, 4, INK, 1)
+	_dot(canvas, origin, knee, 3, BONES.lerp(EDGE, flash), 1)
+	_dot(canvas, origin, knee - Vector2i(1, 1), 1, BONE_LIGHT, 1)
+	_bone_segment(canvas, origin, ankle, toe, lit, flash)
+	_dot(canvas, origin, toe, 1, BONE_LIGHT, 1)
+
+
+func _bow(canvas: CanvasItem, origin: Vector2, chest: Vector2i, time: float, phase: float,
+		flash: float, recoil_age: float) -> void:
+	var gag := recoil_age >= 0.0
+	var settle := smoothstep(0.48, 0.65, recoil_age) if gag else 0.0
+	var aim := (1.0 - settle) if gag else smoothstep(0.0, 0.24, phase) * (1.0 - smoothstep(0.72, 1.0, phase))
+	var pull := 0.0 if gag else smoothstep(0.08, 0.44, phase) * (1.0 - smoothstep(BOW_RELEASE, 0.58, phase))
+	var brace := smoothstep(0.33, 0.44, phase) * (1.0 - smoothstep(BOW_HOLD_PHASE, 0.94, phase))
+	if gag:
+		brace = 1.0 - smoothstep(BOW_SECOND_DELAY, 0.23, recoil_age)
+	var tremble := roundi(sin(time * 58.0) * pull * pull * (1.0 - brace))
+	var hand_at := chest + Vector2i(13 + roundi(9.0 * aim), 7 - roundi(10.0 * aim) + tremble)
+	var grip := Vector2i(Vector2(hand_at).lerp(Vector2(BOW_TIP - Vector2i(8, 0)), brace).round())
+	var front_elbow := chest + Vector2i(10, 6 - roundi(aim * 6.0))
+	var front_shoulder := chest + Vector2i(5, 1)
+	var shoulder := chest + Vector2i(-4, 1)
+	var elbow := chest + Vector2i(-9 - roundi(pull * 5.0), 7 - roundi(aim * 8.0))
+	var catching_hand := grip
+	if gag:
+		# Hook the bow against the hip to free the forward hand for the catch.
+		var tuck := smoothstep(0.16, 0.30, recoil_age) * (1.0 - smoothstep(0.49, 0.60, recoil_age))
+		grip = Vector2i(Vector2(grip).lerp(Vector2(chest + Vector2i(10, 7)), tuck).round())
+		var forearm := _archer_recoil(canvas, origin, shoulder, elbow, recoil_age, settle, flash)
+		var catch_weight := smoothstep(0.21, 0.34, recoil_age) * (1.0 - smoothstep(0.48, 0.56, recoil_age))
+		var reach := Vector2i(maxi(chest.x - 17, forearm.x), forearm.y + 2)
+		catching_hand = Vector2i(Vector2(grip).lerp(Vector2(reach), catch_weight).round())
+		front_elbow = Vector2i(Vector2(front_elbow).lerp(Vector2(chest + Vector2i(1, 7)), catch_weight).round())
+		if tuck > 0.18:
+			_dot(canvas, origin, grip, 3, HOOD, 1)
+	_bone_arm(canvas, origin, front_shoulder, front_elbow, catching_hand, true, flash)
+	var top := grip + Vector2i(-4 - roundi(pull * 4.0), -12)
+	var bottom := grip + Vector2i(-4 - roundi(pull * 4.0), 12)
+	var nock := grip + Vector2i(-4 - roundi(pull * 24.0), 0)
+	var string_at := grip + Vector2i(-4, 0) if gag else nock
+	_line(canvas, origin, top, string_at, 1, Color("#cfbbc5"), 1)
+	_line(canvas, origin, string_at, bottom, 1, Color("#cfbbc5"), 1)
+	var stave := [top, grip + Vector2i(0, -9), grip + Vector2i(3, -5), grip + Vector2i(4, 0),
+		grip + Vector2i(3, 5), grip + Vector2i(0, 9), bottom]
+	for i in stave.size() - 1:
 		_line(canvas, origin, stave[i], stave[i + 1], 3, INK, 1)
-		_line(canvas, origin, stave[i], stave[i + 1], 1,
-			BRONZE.lerp(EDGE, flash * 0.66), 1)
-	_dot(canvas, origin, top, 2, Color("#9b7f86"), 1)
-	_dot(canvas, origin, bottom, 2, Color("#9b7f86"), 1)
-	if phase > 0.03 and phase < 0.55:
-		_line(canvas, origin, nock, grip + Vector2i(7, 0), 1, BRONZE, 1)
-		_dot(canvas, origin, grip + Vector2i(7, 0), 2, SILVER, 1)
-	var rear := Vector2i(roundi(lerpf(chest.x - 3, nock.x, aim)), roundi(lerpf(-15 + chest.y,
-		nock.y, aim)))
-	_arm(canvas, origin, shoulder + Vector2i(-5, -1), rear + Vector2i(-3, 5), rear,
-		Color("#89718a"), Color("#cea27c"), 1, flash)
-	if phase >= 0.55 and phase < 0.66:
-		var flare := 1.0 - smoothstep(0.55, 0.66, phase)
-		_spark(canvas, origin, grip + Vector2i(7, 0), CREAM, flare, 1)
+		_line(canvas, origin, stave[i], stave[i + 1], 1, BRONZE.lerp(EDGE, flash), 1)
+	if not gag or catching_hand.distance_squared_to(grip) < 4:
+		_dot(canvas, origin, grip, 2, BONE_LIGHT, 1)
+	var loaded := (recoil_age < BOW_SECOND_DELAY) if gag else (phase > 0.03 and phase < BOW_RELEASE)
+	if loaded:
+		var tip := grip + Vector2i(8, 0)
+		_line(canvas, origin, string_at, tip, 1, BRONZE, 1)
+		_dot(canvas, origin, tip, 1, SILVER, 1)
+
+	if not gag:
+		var hand := Vector2i(Vector2(chest + Vector2i(1, 9)).lerp(Vector2(nock), aim).round())
+		_bone_arm(canvas, origin, shoulder, elbow, hand, false, flash)
+	var release_glow := 0.0
+	if gag:
+		var since_shot := recoil_age if recoil_age < BOW_SECOND_DELAY else recoil_age - BOW_SECOND_DELAY
+		release_glow = 1.0 - smoothstep(0.0, 0.075, since_shot)
+	elif phase >= BOW_RELEASE:
+		release_glow = 1.0 - smoothstep(BOW_RELEASE, 0.66, phase)
+	if release_glow > 0.0:
+		_spark(canvas, origin + Vector2.ONE, BOW_TIP, CREAM, release_glow, 1)
+
+
+func _archer_recoil(canvas: CanvasItem, origin: Vector2, shoulder: Vector2i,
+		elbow: Vector2i, age: float, settle: float, flash: float) -> Vector2i:
+	var toss := smoothstep(0.0, 0.17, age) * (1.0 - smoothstep(0.23, 0.48, age))
+	var socket := elbow + Vector2i(-roundi(toss * 4.0), roundi(toss * 3.0))
+	_bone_segment(canvas, origin, shoulder, socket, false, flash)
+	var joint := socket + Vector2i(-roundi(toss * 17.0), -roundi(toss * 12.0))
+	var forearm := Vector2(9, -3).rotated(-toss * 2.0).lerp(Vector2(10, 2), settle)
+	var hand := joint + Vector2i(forearm.round())
+	_bone_forearm(canvas, origin, joint, hand, true, flash)
+	if age < 0.48:
+		var axis := forearm.normalized()
+		for spread in [-0.93, -0.13, 0.72]:
+			var tip := hand + Vector2i((axis.rotated(spread) * (4.0 if spread < 0.0 else 3.5)).round())
+			_line(canvas, origin, hand, tip, 3, INK, 1)
+			_line(canvas, origin, hand, tip, 1, BONE_LIGHT, 1)
+	if age < 0.10:
+		_spark(canvas, origin, socket, MINT, 1.0 - age / 0.10, 1)
+	elif age >= 0.48 and age < 0.61:
+		_spark(canvas, origin, socket, BONE_LIGHT, 1.0 - (age - 0.48) / 0.13, 1)
+		var tick := roundi((age - 0.48) * 42.0)
+		_line(canvas, origin, socket + Vector2i(-5 - tick, -6 - tick),
+			socket + Vector2i(-8 - tick, -9 - tick), 1, MINT, 1)
+	return joint + Vector2i((forearm * 0.56).round())
 
 
 func _spear(canvas: CanvasItem, origin: Vector2, shoulder: Vector2i, wind: float,
@@ -414,8 +617,7 @@ func _spear(canvas: CanvasItem, origin: Vector2, shoulder: Vector2i, wind: float
 	_line(canvas, origin, socket, tip, 3, SILVER.lerp(EDGE, flash), 1)
 	_line(canvas, origin, socket, tip, 1, EDGE, 1)
 	_dot(canvas, origin, tip + Vector2i(direction.round()), 1, EDGE, 1)
-	_arm(canvas, origin, shoulder, shoulder + Vector2i(4, 5), hand,
-		Color("#687a91"), Color("#a69a92"), 1, flash)
+	_bone_arm(canvas, origin, shoulder, shoulder + Vector2i(4, 5), hand, true, flash)
 
 
 func _blade(canvas: CanvasItem, origin: Vector2, facing: int, shoulder: Vector2i, wind: float,
@@ -428,8 +630,11 @@ func _blade(canvas: CanvasItem, origin: Vector2, facing: int, shoulder: Vector2i
 	var base := hand + Vector2i((axis * 3).round())
 	var tip := hand + Vector2i((axis * (21.0 if heavy else 19.0)).round())
 	var inner := tip - Vector2i((axis * 2).round())
-	_arm(canvas, origin, shoulder, shoulder + Vector2i(4, 6), hand,
-		Color("#78657b"), Color("#ac8e91"), facing, flash)
+	if heavy:
+		_arm(canvas, origin, shoulder, shoulder + Vector2i(4, 6), hand,
+			Color("#78657b"), Color("#ac8e91"), facing, flash)
+	else:
+		_bone_arm(canvas, origin, shoulder, shoulder + Vector2i(4, 6), hand, true, flash)
 	_line(canvas, origin, base, inner, 6 if heavy else 5, INK, facing)
 	_line(canvas, origin, base, inner, 4 if heavy else 3, SILVER.lerp(EDGE, flash), facing)
 	_line(canvas, origin, base + Vector2i(0, -1), tip, 1, EDGE, facing)
@@ -443,21 +648,19 @@ func _blade(canvas: CanvasItem, origin: Vector2, facing: int, shoulder: Vector2i
 		_line(canvas, origin, tip + Vector2i(3, -4), tip + Vector2i(4, 2), 1, lighter, facing)
 
 
-func _knight(canvas: CanvasItem, origin: Vector2, feet: Vector2, time: float, idle: float,
+func _knight(canvas: CanvasItem, origin: Vector2, feet: Vector2, actor_id: int, idle: float,
 		wind: float, strike: float, flash: float, moving: bool) -> void:
-	# The scene uses a constant time offset per fighter. Keep that fighter's landing pose
-	# through the strike, so the feet cannot snap into a different stance when the walk ends.
-	var key := roundi((time - _arena_time) * 1000.0)
-	var track: KnightTrack = _knight_tracks.get(key)
-	if moving:
+	# Keep the identified fighter's landing pose through the strike.
+	var track: KnightTrack = _knight_tracks.get(actor_id)
+	if moving and actor_id != 0:
 		if track == null:
 			track = KnightTrack.new()
-			_knight_tracks[key] = track
+			_knight_tracks[actor_id] = track
 		track.last_step = _arena_time
 		track.x = feet.x
-	var walked := track != null and absf(track.x - feet.x) <= 12.0
-	var weight := 0.0
-	if walked:
+	var has_track := track != null and absf(track.x - feet.x) <= 12.0
+	var weight := 1.0 if moving else 0.0
+	if has_track:
 		track.last_draw = _arena_time
 		weight = 1.0 - smoothstep(0.0, KNIGHT_SETTLE, _arena_time - track.last_step)
 	var gait := fposmod(-feet.x / KNIGHT_STRIDE, 1.0)
@@ -467,7 +670,7 @@ func _knight(canvas: CanvasItem, origin: Vector2, feet: Vector2, time: float, id
 		roundi(lerpf(-(idle + 1.0) * 0.55, transfer * 1.2, weight) + wind - 0.7 * strike))
 	var back := Vector3(-5, 0, 0)
 	var front := Vector3(5, 0, 0)
-	if walked:
+	if moving or has_track:
 		back = _knight_step(fposmod(gait + 0.5, 1.0), -1.2)
 		front = _knight_step(gait, 1.2)
 		back *= Vector3(1.0, weight, weight)

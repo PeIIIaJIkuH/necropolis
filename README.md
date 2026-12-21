@@ -1,8 +1,10 @@
 # Костяной дозор
 
-Прототип одиночной Tower Defense на Godot 4.8. Удержи пять линий за четыре волны. Мечник, щитоносец и лучник защищают некроманта от гончих и рыцарей. Между волнами можно провести один обряд.
+Прототип одиночной Tower Defense на Godot 4.8. Удержи пять линий за четыре волны. На стороне некроманта три скелета — мечник, щитоносец и лучник. Против них выступают гончие и рыцари. Между волнами можно провести один обряд.
 
 ![Расстановка перед последней волной](docs/battle.png)
+
+[Одна волна до и после обновления, со звуком и замедленным повтором выстрела](https://raw.githubusercontent.com/PeIIIaJIkuH/necropolis/main/docs/volley.mp4)
 
 ## Запуск
 
@@ -24,7 +26,9 @@
 
 ![Костлявая рука поднимает мечника и ставит его на другую клетку](docs/lift.gif)
 
-После боя выжившие исцеляются, а здоровье некроманта остаётся прежним. Выбери обряд, укажи цель и подтверди выбор. Можно вернуть погибшего с улучшениями, призвать нового бойца или усилить одного из выживших. Первое усиление лучника даёт двойной выстрел.
+После боя выжившие исцеляются, а здоровье некроманта остаётся прежним. Выбери обряд, укажи цель и подтверди выбор. Можно вернуть погибшего с улучшениями, призвать нового бойца или усилить одного из выживших. Первое усиление лучника даёт двойной выстрел. Присмотрись к его свободной руке во время первого залпа.
+
+![Замедленный повтор выстрела скелета-лучника](docs/volley.gif)
 
 ## Эксперименты с балансом
 
@@ -42,6 +46,8 @@ godot --headless --path . --script res://tests/controls_test.gd
 godot --headless --path . --script res://tests/lift_test.gd
 godot --headless --path . --script res://tests/battle_position_test.gd
 godot --headless --path . --script res://tests/audio_test.gd
+godot --headless --path . --script res://tests/recoil_test.gd
+godot --headless --path . --script res://tests/arrow_render_test.gd
 ```
 
 [Игровые правила](docs/GAME_DESIGN.md) · [Архитектура](docs/ARCHITECTURE.md) · [Ручная проверка](docs/tasks/001-first-battle.md)
@@ -50,4 +56,4 @@ godot --headless --path . --script res://tests/audio_test.gd
 
 В интерфейсе используется [Pixelify Sans](https://github.com/google/fonts/tree/main/ofl/pixelifysans) с поддержкой кириллицы. Шрифт распространяется по [SIL Open Font License 1.1](fonts/OFL.txt).
 
-Для выстрелов, ударов, падений и переноса бойцов использованы записи Кенни Влёгелса из [RPG Audio](https://kenney.nl/assets/rpg-audio) ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)). Записи из [авторского архива на OpenGameArt](https://opengameart.org/content/50-rpg-sound-effects) обработаны и смешаны с синтезированными звуками.
+Звуковые эффекты созданы на основе набора [RPG Audio](https://kenney.nl/assets/rpg-audio) от Kenney Vleugels ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)). Записи из [авторского архива на OpenGameArt](https://opengameart.org/content/50-rpg-sound-effects) обработаны и смешаны с синтезированными звуками.
