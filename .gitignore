@@ -1,0 +1,27 @@
+# Godot
+.godot/
+.import/
+export_credentials.cfg
+*.translation
+*.tmp
+*.log
+
+# Local tools and exports
+.tools/
+build/
+dist/
+exports/
+*.pck
+*.exe
+*.x86_64
+*.zip
+
+# Editor and OS state
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+.env
+.env.*
+*.key
+*.pem
