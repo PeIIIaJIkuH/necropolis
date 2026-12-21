@@ -1,23 +1,30 @@
 extends RefCounted
 
-const INK := Color("#10101e")
-const JOINT := Color("#171627")
+const INK := Color("#11121b")
+const JOINT := Color("#191a22")
 const LAVENDER := Color("#484064")
-const FLOOR := Color("#25243b")
+const FLOOR := Color("#282931")
 const PAINT := Color("#302b46")
 const LIGHT := Color("#665675")
-const COLD := Color("#536779")
+const SHADOW := Color("#181b2b")
+const MOON := Color("#819bb8")
+# Window projections share a light direction, with shorter pools at the far end.
+const WINDOW_LIGHT := [
+	Vector4(365, 169, 44, 126),
+	Vector4(471, 165, 48, 139),
+	Vector4(571, 161, 42, 116),
+]
 const TARNISH := Color("#71605e")
 const BRASS := Color("#a17b5e")
 const OCHRE := Color("#cf9362")
 const STONE := [
-	Color("#29263e"), Color("#2e2944"), Color("#312b48"), Color("#282741"),
-	Color("#2c2a43"), Color("#322e48"), Color("#2a2940")
+	Color("#30313a"), Color("#34343d"), Color("#353640"), Color("#30323c"),
+	Color("#33363d"), Color("#363640"), Color("#33363d")
 ]
 const GRASS := [Color("#29353d"), Color("#38444a"), Color("#454b55")]
-const LAMPS := [Vector2i(105, 48), Vector2i(105, 102), Vector2i(105, 152),
-	Vector2i(105, 202), Vector2i(105, 252), Vector2i(105, 302),
-	Vector2i(524, 101), Vector2i(524, 251), Vector2i(633, 52), Vector2i(633, 290)]
+const LAMPS := [Vector2i(88, 58), Vector2i(88, 103), Vector2i(88, 153),
+	Vector2i(88, 203), Vector2i(88, 253), Vector2i(88, 297),
+	Vector2i(512, 108), Vector2i(512, 208), Vector2i(616, 291)]
 const ALTAR_CANDLES := [Vector2i(18, 179), Vector2i(22, 184), Vector2i(29, 188),
 	Vector2i(62, 185), Vector2i(66, 179), Vector2i(72, 183)]
 
@@ -37,8 +44,15 @@ func bake() -> ImageTexture:
 		for column in range(3):
 			_slab(120 + column * 68, 69 + row * 50, column)
 	_altar()
-	for lamp in LAMPS:
-		_lantern(lamp)
+	_moonlight()
+	_light(Vector2i(46, 169), Vector2i(63, 45), Color("#378882"), 0.65)
+	_light(Vector2i(45, 180), Vector2i(37, 20), Color("#5ac6a6"), 0.53)
+	for lamp: Vector2i in LAMPS:
+		var spill := Vector2i(13 if lamp.x < 100 else -12, 4)
+		_light(lamp + spill, Vector2i(67, 31), Color("#be7845"), 0.64)
+		_light(lamp + Vector2i(spill.x / 2, 2), Vector2i(38, 20), Color("#f6af62"), 0.62)
+	for lamp: Vector2i in LAMPS:
+		_candlestick(lamp)
 	for candle in ALTAR_CANDLES:
 		_candle(candle)
 	_foreground()
@@ -72,21 +86,26 @@ func _sky() -> void:
 
 func _pavement() -> void:
 	_box(0, 41, 640, 264, FLOOR)
-	for row in range(22):
-		var y := 40 + row * 12
-		var x := -19 if row % 2 else 0
+	var course_y := 40
+	var course := 0
+	while course_y < 304:
+		var depth := (course_y - 40) / 264.0
+		var height := roundi(lerpf(8.0, 17.0, depth))
+		var x := -14 if course % 2 else 0
 		while x < 640:
-			var width := _rng.randi_range(17, 42)
+			var width := _rng.randi_range(18, 38) + roundi(depth * 13.0)
 			var base: Color = STONE[_rng.randi_range(0, STONE.size() - 1)]
-			_box(x, y, width - 1, 11, base)
-			_box(x + 1, y, width - 3, 1, base.lightened(0.075))
-			_box(x + 2, y + 10, width - 2, 1, base.darkened(0.15))
-			for i in range(5):
+			_box(x, course_y, width - 1, height - 1, base)
+			_box(x + 1, course_y, width - 3, 1, base.lightened(0.044))
+			_box(x + 2, course_y + height - 2, width - 2, 1, base.darkened(0.11))
+			for i in range(2):
 				var fleck_x := x + _rng.randi_range(2, width - 3)
-				var fleck_y := y + _rng.randi_range(2, 9)
-				_box(fleck_x, fleck_y, _rng.randi_range(1, 3), 1, base.lightened(0.045))
+				var fleck_y := course_y + _rng.randi_range(2, height - 3)
+				_box(fleck_x, fleck_y, _rng.randi_range(1, 3), 1, base.lightened(0.03))
 			x += width
-	for i in range(34):
+		course_y += height
+		course += 1
+	for i in range(22):
 		var x := _rng.randi_range(278, 533)
 		var y := _rng.randi_range(48, 298)
 		_trace(Vector2i(x, y), Vector2i(x + 5, y + 2), JOINT)
@@ -95,11 +114,8 @@ func _pavement() -> void:
 			_grass(Vector2i(x + 4, y + 1))
 	for row in range(5):
 		var y := 69 + row * 50
-		_box(286, y - 18, 340, 1, Color("#343047"))
-		_box(286, y + 19, 340, 1, Color("#201f32"))
-		for x in range(305, 527, 34):
-			_box(x - 3, y + 19, 7, 1, Color("#41374f"))
-			_pixel(Vector2i(x, y + 18), LAVENDER)
+		_box(286, y - 18, 340, 1, Color("#393b43"))
+		_box(286, y + 19, 340, 1, Color("#292b34"))
 		for x in [294, 505]:
 			_poly(Vector2i(x, y), [Vector2i(-5, 0), Vector2i(0, -3), Vector2i(5, 0),
 				Vector2i(0, 3)], Color("#39334f"))
@@ -169,20 +185,21 @@ func _slab(x: int, y: int, column: int) -> void:
 		Vector2i(-29, 16)], INK)
 	_poly(at, [Vector2i(-28, -16), Vector2i(-24, -20), Vector2i(23, -20),
 		Vector2i(27, -16), Vector2i(27, 14), Vector2i(23, 18), Vector2i(-24, 18),
-		Vector2i(-28, 14)], Color("#4a405e"))
+		Vector2i(-28, 14)], Color("#57525c"))
 	_poly(at, [Vector2i(-25, -14), Vector2i(-21, -18), Vector2i(20, -18),
 		Vector2i(24, -14), Vector2i(24, 12), Vector2i(20, 16), Vector2i(-21, 16),
-		Vector2i(-25, 12)], Color("#34304a"))
-	_box(x - 22, y - 20, 44, 1, Color("#645571"))
-	_box(x - 24, y + 17, 48, 1, Color("#292339"))
-	_box(x - 21, y - 15, 42, 1, Color("#423953"))
-	_box(x - 21, y + 13, 42, 1, Color("#30283f"))
+		Vector2i(-25, 12)], Color("#3e3d46"))
+	_box(x - 22, y - 20, 44, 1, Color("#77717b"))
+	_box(x - 24, y + 17, 48, 1, Color("#24222c"))
+	_box(x - 21, y - 15, 42, 1, Color("#292932"))
+	_box(x - 21, y + 13, 42, 1, Color("#5a535c"))
 	for side in [-1, 1]:
 		for end in [-1, 1]:
 			var corner := Vector2i(x + side * 21, y + end * 13)
 			_box(corner.x - 1, corner.y - 1, 3, 3, Color("#55506a"))
 			_pixel(corner, TARNISH)
-	_emblem(at + Vector2i(0, -1), column)
+	_emblem(at + Vector2i(0, 1), column, Color("#615964"))
+	_emblem(at, column, Color("#252630"))
 	for i in range(17):
 		var fleck := Vector2i(_rng.randi_range(-21, 21), _rng.randi_range(-12, 12))
 		if absi(fleck.x) > 13 or absi(fleck.y) > 9:
@@ -192,8 +209,7 @@ func _slab(x: int, y: int, column: int) -> void:
 	_trace(crack + Vector2i(4, -3), crack + Vector2i(6, -2), Color("#292437"))
 
 
-func _emblem(at: Vector2i, column: int) -> void:
-	var etch := Color("#494059")
+func _emblem(at: Vector2i, column: int, etch: Color) -> void:
 	match column:
 		0:
 			# Laurel surrounding a Roman numeral.
@@ -248,20 +264,74 @@ func _altar() -> void:
 		_pier(Vector2i(17, y + 9))
 
 
-func _lantern(at: Vector2i) -> void:
+func _moonlight() -> void:
+	for y in range(43, 304):
+		var depth := (y - 43) / 261.0
+		var far_wall := 1.0 - smoothstep(0.0, 0.37, depth)
+		var foreground := smoothstep(0.78, 1.0, depth)
+		for x in range(640):
+			var px := float(x)
+			var edge := smoothstep(0.59, 1.0, absf(px - 324.0) / 324.0)
+			var shade := 0.16 + 0.32 * far_wall + 0.17 * foreground + edge * 0.34
+			var source := _image.get_pixel(x, y)
+			var stone := source.lerp(SHADOW, shade)
+			var light := 0.0
+			if x > 250:
+				var projected_x := px + (y - 155.0) * 0.44
+				for window: Vector4 in WINDOW_LIGHT:
+					light = maxf(light, _window_light(projected_x, y, window))
+			var relief := smoothstep(0.04, 0.34, source.get_luminance())
+			_image.set_pixel(x, y, stone.lerp(MOON, light * relief * (1.0 - edge * 0.42)))
+
+
+func _window_light(x: float, y: float, window: Vector4) -> float:
+	var height := (y - window.y) / window.w
+	if absf(height) >= 1.0:
+		return 0.0
+	var width := window.z * lerpf(0.73, 1.10, (height + 1.0) * 0.5)
+	var offset := absf(x - window.x) / width
+	# Two lancets meet at the apex. Broad penumbrae keep the tracery in the stone.
+	var arch := smoothstep(-1.0, -0.31, height)
+	var panel := 1.0 - smoothstep(0.54, 1.0, offset / maxf(0.05, arch))
+	var mullion := lerpf(0.48, 1.0, smoothstep(0.045, 0.20, offset))
+	var transom := lerpf(0.70, 1.0, smoothstep(0.015, 0.095, absf(height - 0.01)))
+	var falloff := smoothstep(-0.91, -0.27, height) * (1.0 - smoothstep(0.24, 0.98, height))
+	return panel * mullion * transom * falloff * 0.62
+
+
+func _light(at: Vector2i, radius: Vector2i, tint: Color, intensity: float) -> void:
+	var bounds := Rect2i(at - radius, radius * 2 + Vector2i.ONE).intersection(Rect2i(0, 43, 640, 260))
+	for y in range(bounds.position.y, bounds.end.y):
+		for x in range(bounds.position.x, bounds.end.x):
+			var delta := Vector2(Vector2i(x, y) - at) / Vector2(radius)
+			var energy := pow(maxf(0.0, 1.0 - delta.length_squared()), 2.4) * intensity
+			if energy > 0.0:
+				var stone := _image.get_pixel(x, y)
+				# Inset joints retain their shadows as the stone catches the light.
+				var reflectance := smoothstep(0.055, 0.38, stone.get_luminance())
+				_image.set_pixel(x, y, stone.lerp(tint, energy * reflectance))
+
+
+func _candlestick(at: Vector2i) -> void:
 	var x := at.x
 	var y := at.y
-	_box(x - 6, y + 3, 13, 3, JOINT)
-	_box(x - 5, y + 2, 11, 2, TARNISH.darkened(0.35))
-	_box(x - 2, y - 5, 5, 7, BRASS.darkened(0.35))
-	_box(x - 3, y - 6, 7, 1, BRASS)
-	_box(x - 1, y - 7, 3, 1, OCHRE)
-	_box(x - 1, y - 4, 3, 4, Color("#dd9860"))
-	_pixel(at + Vector2i(0, -3), Color("#ffdfa0"))
+	_poly(at, [Vector2i(-4, 7), Vector2i(2, 5), Vector2i(16, 10), Vector2i(5, 11)], Color("#383038"))
+	_box(x - 6, y + 6, 13, 2, INK)
+	_box(x - 5, y + 5, 11, 2, Color("#8c6049"))
+	_box(x - 4, y + 5, 7, 1, BRASS)
+	_box(x - 2, y - 1, 5, 6, Color("#5c4240"))
+	_box(x - 1, y - 1, 2, 7, OCHRE)
+	_box(x - 4, y - 2, 9, 2, Color("#795039"))
+	_box(x - 5, y - 3, 11, 1, Color("#dfab79"))
+	_box(x - 2, y - 9, 5, 6, Color("#ac694a"))
+	_box(x - 2, y - 9, 3, 6, Color("#e9be83"))
+	_box(x - 3, y - 7, 1, 3, Color("#e9be83"))
+	_pixel(at + Vector2i(0, -10), Color("#4e392e"))
 
 
 func _candle(at: Vector2i) -> void:
-	_box(at.x - 2, at.y, 5, 1, JOINT)
+	_box(at.x - 3, at.y, 7, 2, JOINT)
+	_box(at.x - 2, at.y, 5, 1, BRASS)
 	_box(at.x - 1, at.y - 4, 2, 4, Color("#bb9b86"))
 	_pixel(at + Vector2i(0, -5), Color("#ffbe77"))
 

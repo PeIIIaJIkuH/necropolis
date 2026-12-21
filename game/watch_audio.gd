@@ -22,9 +22,9 @@ func _ready() -> void:
 		player.volume_db = -11.0
 		add_child(player)
 		_voices.append(player)
-	for kind in ["move", "start", "shot", "hit", "breach", "rite", "death"]:
+	for kind in ["move", "start", "shot", "hit", "breach", "rite", "death", "lift", "drop", "return"]:
 		var duration: float = {"move": 0.15, "start": 0.85, "shot": 0.19, "hit": 0.22,
-			"breach": 0.62, "rite": 0.9, "death": 0.38}[kind]
+			"breach": 0.62, "rite": 0.9, "death": 0.38, "lift": 0.26, "drop": 0.18, "return": 0.24}[kind]
 		_samples[kind] = _render(kind, duration)
 
 func _exit_tree() -> void:
@@ -91,6 +91,14 @@ func _render(kind: String, duration: float, loop: bool = false) -> AudioStreamWA
 			"start", "breach":
 				sample = (sin(TAU * (62.0 - 15.0 * t) * t) * 0.56 +
 					sin(TAU * 126.0 * t) * 0.21 + noise * exp(-18.0 * t) * 0.12) * attack * pow(remaining, 1.8)
+			"lift", "return":
+				var direction := 1.0 if kind == "lift" else -1.0
+				var chirp := TAU * (490.0 * t + direction * 670.0 * t * t)
+				sample = (sin(chirp) * 0.32 + sin(chirp * 1.51) * 0.16 +
+					noise * exp(-37.0 * t) * 0.24) * attack * pow(remaining, 1.8)
+			"drop":
+				sample = (sin(TAU * 170.0 * t) * 0.55 + sin(TAU * 422.0 * t) * 0.16 +
+					noise * exp(-31.0 * t) * 0.32) * attack * pow(remaining, 3.2)
 			"move", "rite":
 				var frequency := 370.0 if kind == "move" else 246.0
 				sample = (sin(TAU * frequency * t) * 0.34 + sin(TAU * frequency * 1.5 * t) * 0.19 +

@@ -30,12 +30,16 @@ func draw_arena(canvas: CanvasItem, time: float) -> void:
 		_court = Court.new().bake()
 	canvas.draw_texture_rect(_court, Rect2(0, 0, 1280, 720), false)
 	for i in range(Court.LAMPS.size()):
-		var at := Vector2(Court.LAMPS[i]) * 2.0 + Vector2(0, -4)
-		_flame(canvas, at, time, i * 2.17, 0.78)
+		var at := Vector2(Court.LAMPS[i]) * 2.0 + Vector2(0, -20)
+		_flame(canvas, at, time, i * 2.17, 1.0)
 	for i in range(Court.ALTAR_CANDLES.size()):
 		var at := Vector2(Court.ALTAR_CANDLES[i]) * 2.0 + Vector2(0, -10)
 		_flame(canvas, at, time, i * 1.63, 0.52)
-	_halo(canvas, Vector2(90, 338), Vector2(51, 26), JADE, 0.17 + sin(time * 2.4) * 0.04)
+	_halo(canvas, Vector2(90, 354), Vector2(183, 79), JADE, 0.28 + sin(time * 2.4) * 0.06)
+	for i in 6:
+		var age := fposmod(time * 0.69 + i * 0.31, 1.0)
+		var at := _snap(Vector2(32 + i * 22 + sin(age * TAU + i) * 7, 375 - age * 38))
+		canvas.draw_rect(Rect2(at, Vector2(2, 3)), Color(MINT, 0.58 * sin(age * PI)))
 	_spirit(canvas, Vector2(52, 272), time, 0.3)
 	_spirit(canvas, Vector2(128, 434), time, 2.5)
 	_spirit(canvas, Vector2(1048, 565), time, 4.1)
@@ -102,6 +106,111 @@ func draw_actor(canvas: CanvasItem, kind: String, feet: Vector2, time: float, at
 			_staff(canvas, origin, chest, time, wind, strike, flash)
 
 
+func draw_lifted(canvas: CanvasItem, kind: String, grip: Vector2, time: float, swing: float) -> void:
+	_setup(canvas)
+	_cache_actor(kind)
+	var wobble := sin(time * 8.4) * 0.16 + sin(time * 15.0) * 0.04
+	var anchor := _snap(grip + Vector2(0, sin(time * 11.0) * 2.0))
+	_halo(canvas, anchor + Vector2(-9, -18), Vector2(139, 119), JADE, 0.40)
+	for i in 5:
+		var step := fposmod(time * 1.4 + i * 0.2, 1.0)
+		var spark := anchor + Vector2(-42.0 + i * 18 + sin(step * TAU + i) * 8, -15 - step * 52)
+		canvas.draw_rect(Rect2(_snap(spark), Vector2(3, 3)), Color(MINT, sin(step * PI) * 0.65))
+	_grasp(canvas, anchor, false)
+	var body := Transform2D(swing + wobble, Vector2.ONE * 1.18, 0.0, anchor)
+	canvas.draw_set_transform_matrix(body)
+	var sleeve := Color("#a65065") if kind == "sword" else Color("#687f99") if kind == "guard" else Color("#89718a")
+	for side: int in [-1, 1]:
+		var kick := sin(time * 21.0 + (PI if side < 0 else 0.0))
+		var hip := Vector2i(side * 4, 13)
+		var knee := hip + Vector2i(side * (3 + roundi(3 * kick)), 7 - roundi(kick * 3))
+		var ankle := knee + Vector2i(roundi(kick * 5), 6 + roundi(kick * 2))
+		var toe := ankle + Vector2i(4, roundi(kick * 2))
+		_line(canvas, Vector2.ZERO, hip, knee, 6, INK, 1)
+		_line(canvas, Vector2.ZERO, knee, ankle, 5, INK, 1)
+		_line(canvas, Vector2.ZERO, hip, knee, 4, sleeve.darkened(0.38), 1)
+		_line(canvas, Vector2.ZERO, knee, ankle, 2, sleeve.lightened(0.18), 1)
+		_dot(canvas, Vector2.ZERO, knee, 3, sleeve, 1)
+		_line(canvas, Vector2.ZERO, ankle, toe, 4, INK, 1)
+		_line(canvas, Vector2.ZERO, ankle, toe, 2, Color("#988087"), 1)
+	var rear_wave := sin(time * 16.0 + 1.6)
+	var rear := Vector2i(-15 - roundi(rear_wave * 3), 3 - roundi(rear_wave * 8))
+	_arm(canvas, Vector2.ZERO, Vector2i(-4, 2), Vector2i(-12, 8), rear, sleeve.darkened(0.25), EDGE, 1, 0.0)
+	_sprite(canvas, _portraits[kind], Vector2.ZERO, Vector2i(-10, -11), 1, 0.0)
+	var wave := sin(time * 17.0)
+	var hand := Vector2i(14 + roundi(wave * 3.0), 9 - roundi(wave * 9.0))
+	_arm(canvas, Vector2.ZERO, Vector2i(3, 1), Vector2i(10, 10 - roundi(wave * 4.0)),
+		hand, sleeve, EDGE, 1, 0.0)
+	if kind == "guard":
+		canvas.draw_set_transform_matrix(body * Transform2D(rear_wave * 0.3, Vector2(rear) * 2.0))
+		_sprite(canvas, _guard_shield, Vector2.ZERO, Vector2i(-7, -9), 1, 0.0)
+	canvas.draw_set_transform_matrix(body * Transform2D(wave * 0.6, Vector2(hand) * 2.0))
+	_lift_weapon(canvas, kind)
+	canvas.draw_set_transform(Vector2.ZERO)
+	_grasp(canvas, anchor, true)
+
+
+func _lift_weapon(canvas: CanvasItem, kind: String) -> void:
+	var zero := Vector2i.ZERO
+	match kind:
+		"sword":
+			var base := Vector2i(2, -3)
+			var tip := Vector2i(14, -17)
+			_line(canvas, Vector2.ZERO, base, tip, 5, INK, 1)
+			_line(canvas, Vector2.ZERO, base, tip, 3, SILVER, 1)
+			_line(canvas, Vector2.ZERO, base - Vector2i(1, 1), tip, 1, EDGE, 1)
+			_line(canvas, Vector2.ZERO, Vector2i(-2, -6), Vector2i(5, 0), 2, BRONZE, 1)
+			_dot(canvas, Vector2.ZERO, Vector2i(-2, 3), 2, BRONZE, 1)
+		"guard":
+			_line(canvas, Vector2.ZERO, Vector2i(-6, 13), Vector2i(6, -18), 3, INK, 1)
+			_line(canvas, Vector2.ZERO, Vector2i(-6, 13), Vector2i(6, -18), 1, BRONZE, 1)
+			_line(canvas, Vector2.ZERO, Vector2i(6, -15), Vector2i(9, -24), 4, SILVER, 1)
+			_line(canvas, Vector2.ZERO, Vector2i(6, -15), Vector2i(9, -24), 1, EDGE, 1)
+		"archer":
+			_line(canvas, Vector2.ZERO, Vector2i(-2, -12), Vector2i(-2, 12), 1, EDGE, 1)
+			var stave := [Vector2i(-2, -12), Vector2i(2, -9), Vector2i(4, -4), zero,
+				Vector2i(4, 4), Vector2i(2, 9), Vector2i(-2, 12)]
+			for i in stave.size() - 1:
+				_line(canvas, Vector2.ZERO, stave[i], stave[i + 1], 3, INK, 1)
+				_line(canvas, Vector2.ZERO, stave[i], stave[i + 1], 1, BRONZE, 1)
+	_dot(canvas, Vector2.ZERO, zero, 2, EDGE, 1)
+
+
+func _grasp(canvas: CanvasItem, origin: Vector2, front: bool) -> void:
+	var shade := Color("#446d65")
+	var half_tone := Color("#a3bb9b")
+	var bone := Color("#efe8be")
+	if not front:
+		var cuff := PackedVector2Array([Vector2(-56, -49), Vector2(-45, -57), Vector2(-31, -51),
+			Vector2(-19, -34), Vector2(-29, -19), Vector2(-44, -25)])
+		for i in cuff.size():
+			cuff[i] += origin
+		canvas.draw_colored_polygon(cuff, Color("#252032"))
+		_line(canvas, origin, Vector2i(-24, -25), Vector2i(-15, -15), 12, INK, 1)
+		_line(canvas, origin, Vector2i(-24, -25), Vector2i(-15, -15), 9, shade, 1)
+		_line(canvas, origin, Vector2i(-23, -26), Vector2i(-11, -16), 6, half_tone, 1)
+		_line(canvas, origin, Vector2i(-24, -24), Vector2i(-18, -30), 3, BRONZE, 1)
+		_bone_finger(canvas, origin, [Vector2i(-16, -16), Vector2i(-13, -9), Vector2i(-7, -4)], shade, half_tone)
+		_bone_finger(canvas, origin, [Vector2i(-12, -18), Vector2i(-7, -15), Vector2i(-2, -9)],
+			shade, half_tone)
+		return
+	_bone_finger(canvas, origin, [Vector2i(-11, -19), Vector2i(0, -19), Vector2i(5, -12),
+		Vector2i(4, -4), Vector2i(0, 0)], shade, bone)
+	_bone_finger(canvas, origin, [Vector2i(-19, -15), Vector2i(-13, -7), Vector2i(-8, -1),
+		Vector2i(-2, 1)], shade, bone)
+	_dot(canvas, origin, Vector2i(1, 0), 1, Color("#e3ffcf"), 1)
+
+
+func _bone_finger(canvas: CanvasItem, origin: Vector2, joints: Array[Vector2i], shade: Color, bone: Color) -> void:
+	for i in joints.size() - 1:
+		var width := 5 if i == 0 else 4
+		_line(canvas, origin, joints[i], joints[i + 1], width, INK, 1)
+		_line(canvas, origin, joints[i], joints[i + 1], width - 2, shade, 1)
+		_line(canvas, origin, joints[i] + Vector2i(0, -1), joints[i + 1] + Vector2i(0, -1),
+			1, bone, 1)
+		_dot(canvas, origin, joints[i], 2, bone, 1)
+
+
 func _setup(canvas: CanvasItem) -> void:
 	if canvas.texture_filter != CanvasItem.TEXTURE_FILTER_NEAREST:
 		canvas.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -157,8 +266,10 @@ func _flame(canvas: CanvasItem, at: Vector2, time: float, seed: float, scale: fl
 	var flicker := sin(time * 10.0 + seed) * 0.65 + sin(time * 23.0 + seed * 4.0) * 0.35
 	_halo(canvas, at, Vector2(124, 68) * scale, WARM, 0.15 + 0.047 * flicker)
 	_halo(canvas, at, Vector2(42, 39) * scale, WARM, 0.22 + 0.05 * flicker)
-	_dot(canvas, at, Vector2i(0, -1), 1, Color("#ffd085"), 1)
-	_dot(canvas, at, Vector2i(roundi(flicker), -2), 1, CREAM, 1)
+	var tip := Vector2i(roundi(flicker * 1.6), -roundi(4.0 * scale + flicker))
+	_line(canvas, at, Vector2i(0, -1), tip, 2 if scale > 0.7 else 1, Color("#f3a354"), 1)
+	_dot(canvas, at, Vector2i(0, -2), 1, CREAM, 1)
+	_dot(canvas, at, tip, 1, Color("#ffe1a1"), 1)
 	if sin(time * 3.0 + seed) > 0.55:
 		var y := -3 - floori(fposmod(time * 5.0 + seed, 6.0))
 		_dot(canvas, at, Vector2i(roundi(flicker), y), 1, Color(WARM, 0.55), 1)
