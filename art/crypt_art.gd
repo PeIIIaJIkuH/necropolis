@@ -2,6 +2,8 @@ extends RefCounted
 
 const Court := preload("res://art/crypt_court.gd")
 const Sprites := preload("res://art/crypt_sprites.gd")
+const Villagers := preload("res://art/crypt_villagers.gd")
+const Giant := preload("res://art/crypt_giant.gd")
 const KINDS := ["archer", "guard", "sword", "knight", "hound", "necromancer"]
 const INK := Color("#191426")
 const LEATHER := Color("#71566a")
@@ -52,10 +54,13 @@ var _hound_frames: Array[Array] = []
 var _ghost: Array[ImageTexture]
 var _glow: ImageTexture
 var _mist: ImageTexture
+var _villagers := Villagers.new()
+var _giant := Giant.new()
 
 
 func draw_arena(canvas: CanvasItem, time: float) -> void:
 	_arena_time = time
+	_villagers.prune(time)
 	for key in _knight_tracks.keys():
 		if time - _knight_tracks[key].last_draw > 0.40:
 			_knight_tracks.erase(key)
@@ -92,7 +97,7 @@ func draw_arena(canvas: CanvasItem, time: float) -> void:
 
 func draw_actor(canvas: CanvasItem, kind: String, feet: Vector2, time: float, attack: float,
 		hurt: float, moving: bool = false, actor_id: int = 0, recoil_age: float = -1.0) -> void:
-	if kind not in KINDS:
+	if kind not in KINDS and kind not in Villagers.KINDS and kind != "giant":
 		return
 	_setup(canvas)
 	var phase := clampf(attack, 0.0, 1.0)
@@ -101,9 +106,15 @@ func draw_actor(canvas: CanvasItem, kind: String, feet: Vector2, time: float, at
 	var flash := clampf(hurt, 0.0, 1.0)
 	var idle := sin(time * (3.4 if kind == "hound" else 2.5) + feet.x * 0.037 + feet.y * 0.021)
 	var origin := _snap(feet)
+	if kind == "giant":
+		_giant.draw(self, canvas, origin, time, wind, strike, flash, moving)
+		return
 	var shadow_width := 61.0 if kind in ["hound", "necromancer"] else 48.0
 	_halo(canvas, origin + Vector2(1, 1), Vector2(shadow_width + 23, 22), INK, 0.65)
 	_halo(canvas, origin + Vector2(2, 1), Vector2(shadow_width, 11), Color("#100e19"), 0.7)
+	if kind in Villagers.KINDS:
+		_villagers.draw(self, canvas, kind, origin, time, phase, wind, strike, flash, moving, actor_id)
+		return
 	if kind == "hound":
 		_hound(canvas, origin, idle, wind, strike, flash, time, moving)
 		return

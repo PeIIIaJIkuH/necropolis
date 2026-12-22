@@ -37,12 +37,12 @@ func _start_battle() -> void:
 	watch._restart()
 	audio.calls.clear()
 	archer = watch.run.at(2, 1)
-	archer.level = 1
+	archer.gifts["volley"] = 1
 	var guard := watch.run.at(2, 2)
 	guard.hp = 10000
 	archer.cooldown = 100.0
+	watch.run.waves[watch.run.wave] = []
 	watch._confirm()
-	watch.run._spawn_index = Run.WAVES[watch.run.wave].size()
 	knight = watch.run._fighter("knight", archer.lane, -1)
 	knight.hp = 10000
 	knight.x = guard.x + Run.CONTACT
@@ -86,7 +86,7 @@ func _frequency() -> void:
 func _simultaneous_and_cleanup() -> void:
 	_start_battle()
 	var second := watch.run._fighter("archer", archer.lane, 0)
-	second.level = 1
+	second.gifts["volley"] = 1
 	second.cooldown = 100.0
 	watch.run.allies.append(second)
 	watch.run._release(archer, knight)
@@ -102,9 +102,12 @@ func _simultaneous_and_cleanup() -> void:
 	watch.run.enemies.clear()
 	_step()
 	_check(watch.run.phase == Run.Phase.RITUAL, "Убраны все враги, бой завершён.")
-	watch.run.perform_ritual("upgrade", second.id)
+	for gift in watch.run.gifts_offered:
+		if watch.run.take_gift(gift, second.id):
+			break
 	watch._confirm()
-	watch.run._spawn_index = Run.WAVES[watch.run.wave].size()
+	watch.run.waves[watch.run.wave] = []
+	watch._confirm()
 	knight = watch.run._fighter("knight", second.lane, -1)
 	watch.run.enemies.append(knight)
 	second.cooldown = 100.0

@@ -4,6 +4,8 @@ const Run = preload("res://game/run.gd")
 const Art = preload("res://art/crypt_art.gd")
 const WatchAudio = preload("res://game/watch_audio.gd")
 const HUD = preload("res://game/watch_hud.gd")
+const Camp = preload("res://game/watch_camp.gd")
+const Intel = preload("res://game/watch_intel.gd")
 
 const GOLD := Color("#d8ae68")
 const BONE := Color("#f0e4c8")
@@ -19,18 +21,18 @@ const RECOIL_SNAP_TIME := 0.48
 const RECOIL_VOLLEY_INTERVAL := 5
 const ARROW_BLEND_DISTANCE := 160.0
 const ARROW_SPREAD_START := Run.ARROW_SPEED * Run.STEP * 2.0
-const RITUAL_NAMES: Array[String] = ["Воскресить", "Призвать", "Усилить"]
-const RECRUITS: Array[String] = ["sword", "guard", "archer"]
-
 @export_range(0.50, 2.0, 0.01, "suffix:s") var archer_interval: float = 0.98
 @export_range(0.65, 1.45, 0.01) var enemy_speed_multiplier: float = 1.0
 @export_range(40, 150, 1) var necromancer_health: int = 85
+@export var run_seed: int = -1
 
 var run := Run.new()
 var art := Art.new()
 var sound := WatchAudio.new()
 var lift := preload("res://game/lift.gd").new()
 var hud := HUD.new()
+var camp := Camp.new()
+var intel := Intel.new()
 var contact_offsets: Dictionary[int, float] = {}
 var _recoil_volley_counts: Dictionary[int, int] = {}
 var _recoil_actor_id := 0
@@ -39,10 +41,6 @@ var _recoil_started := 0.0
 var time: float = 0.0
 var selected: int = 0
 var hover_cell := Vector2i(-1, -1)
-var rite: int = 1
-var rite_target: int = 0
-var rite_page: int = 0
-var recruit: String = ""
 var effects: Array[Dictionary] = []
 var breached: int = 0
 var wave_health: int = 0
@@ -56,10 +54,7 @@ var last_health := 0
 var held_overlay: Node2D
 var primary: Button
 var mute: Button
-var tabs: Array[Button] = []
-var choices: Array[Button] = []
-var prev_choice: Button
-var next_choice: Button
+var camp_button: Button
 var rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
@@ -71,13 +66,9 @@ func _ready() -> void:
 	add_child(sound)
 	primary = _button("", Rect2(944, 625, 303, 69), _confirm, true)
 	mute = _button("", Rect2(1197, 22, 49, 43), _toggle_sound)
-	prev_choice = _button("‹", Rect2(1045, 505, 82, 34), _page_choices.bind(-1))
-	next_choice = _button("›", Rect2(1152, 505, 82, 34), _page_choices.bind(1))
-	for i in 3:
-		tabs.append(_button(RITUAL_NAMES[i], Rect2(354 + 185 * i, 627, 171, 43),
-			_select_rite.bind(i)))
-	for i in 4:
-		choices.append(_button("", Rect2(1045, 212 + 61 * i, 189, 52), _choose_option.bind(i)))
+	camp_button = _button("В лагерь", Rect2(738, 637, 189, 45), _open_camp)
+	camp.setup(self)
+	intel.setup(self)
 	run.battle_event.connect(_battle_event)
 	_restart()
 	get_tree().auto_accept_quit = false
@@ -118,14 +109,14 @@ func _restart() -> void:
 	run.max_health = necromancer_health
 	run.archer_interval = archer_interval
 	run.enemy_speed_scale = enemy_speed_multiplier
-	run.reset()
+	run.reset(run_seed)
 	contact_offsets.clear()
 	_reset_recoil()
 	effects.clear()
 	sound.clear()
 	selected = 0
-	rite_target = 0
-	recruit = ""
+	camp.open(run)
+	intel.reset()
 	necro_hurt = 0.0
 	resolution_time = 0.0
 	breached = 0
@@ -138,49 +129,35 @@ func _toggle_sound() -> void:
 	sound.toggle()
 	_sync()
 
-func _select_rite(index: int) -> void:
-	rite = index
-	rite_target = 0
-	rite_page = 0
-	recruit = ""
-	sound.play("move")
-	_sync()
-
-func _page_choices(change: int) -> void:
-	rite_page += change
-	_sync()
-
-func _choose_option(index: int) -> void:
-	if rite == 0:
-		rite_target = run.graves[rite_page * choices.size() + index].id
-	else:
-		recruit = RECRUITS[index]
-	sound.play("move")
-	_sync()
+func _open_camp() -> void:
+	if lift.held_id == 0 and run.open_camp():
+		lift.cancel(self)
+		selected = 0
+		camp.open(run)
+		sound.play("move")
+		_sync()
 
 func _confirm() -> void:
 	match run.phase:
 		Run.Phase.PLAN:
-			if lift.held_id != 0:
+			if lift.held_id != 0 or not run.launch():
 				return
 			lift.cancel(self)
 			selected = 0
+			intel.reset()
 			launch_time = time
 			breached = 0
 			wave_health = run.health
-			run.launch()
+			last_health = run.health
 			sound.play("start")
 		Run.Phase.RITUAL:
-			var action: String = ["raise", "recruit", "upgrade"][rite]
-			if run.perform_ritual(action, rite_target, recruit):
-				rite_time = time
-				sound.play("rite")
+			if not camp.required(run) and run.finish_ritual():
+				sound.play("move")
 		Run.Phase.VICTORY, Run.Phase.DEFEAT:
 			_restart()
 	_sync()
 
 func _sync() -> void:
-	var ritual := run.phase == Run.Phase.RITUAL
 	mute.tooltip_text = "Включить звук" if sound.muted else "Выключить звук"
 	mute.accessibility_name = mute.tooltip_text
 	primary.disabled = false
@@ -194,50 +171,18 @@ func _sync() -> void:
 			primary.disabled = true
 			primary.tooltip_text = ""
 		Run.Phase.RITUAL:
-			primary.text = "Свершить обряд"
-			primary.disabled = rite_target == 0 if rite != 1 else recruit.is_empty()
-			primary.tooltip_text = "Один обряд перед следующей волной"
+			primary.text = "К расстановке"
+			primary.disabled = camp.required(run)
+			primary.tooltip_text = camp.leave_hint(run)
 		Run.Phase.VICTORY, Run.Phase.DEFEAT:
 			primary.text = "Новый забег"
 			primary.tooltip_text = "Начни с первой волны"
-	for i in tabs.size():
-		var tab := tabs[i]
-		tab.visible = ritual
-		tab.disabled = (i == 0 and run.graves.is_empty()) or (i == 2 and run.allies.is_empty())
-		tab.text = RITUAL_NAMES[i]
-		if i == 0:
-			tab.tooltip_text = "Погибших в кладбище: %d" % run.graves.size()
-		elif i == 1:
-			tab.tooltip_text = "Добавь нового бойца в строй"
-		else:
-			tab.tooltip_text = "Усиль выбранного бойца"
-	for i in choices.size():
-		var option := choices[i]
-		var grave_index := rite_page * choices.size() + i
-		option.visible = ritual and ((rite == 0 and grave_index < run.graves.size()) or (rite == 1 and i < RECRUITS.size()))
-		if not option.visible:
-			continue
-		var kind: String
-		if rite == 0:
-			var unit := run.graves[grave_index]
-			kind = unit.kind
-			option.text = "%s №%d%s" % [Run.NAMES[kind], unit.id,
-				" +%d" % unit.level if unit.level else ""]
-		else:
-			kind = RECRUITS[i]
-			option.text = Run.NAMES[kind]
-		option.tooltip_text = _role(kind)
-	prev_choice.visible = ritual and rite == 0 and run.graves.size() > choices.size()
-	next_choice.visible = prev_choice.visible
-	prev_choice.disabled = rite_page == 0
-	next_choice.disabled = (rite_page + 1) * choices.size() >= run.graves.size()
+	camp_button.visible = run.phase == Run.Phase.PLAN and run.wave > 0
+	camp_button.disabled = lift.held_id != 0
+	camp_button.tooltip_text = "Вернись к обрядам%s." % (" и торговцу" if not run.shop.is_empty() else "")
+	camp.sync(run)
+	intel.sync(self)
 	queue_redraw()
-
-func _role(kind: String) -> String:
-	match kind:
-		"sword": return "Сильный удар в ближнем бою"
-		"guard": return "Больше здоровья, держит передний край"
-		_: return "Стреляет вдоль своей линии"
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT and is_node_ready():
@@ -251,13 +196,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE:
 			selected = 0
+			intel.reset()
 		if event.keycode == KEY_M:
 			_toggle_sound()
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_RIGHT:
 			selected = 0
 		elif event.button_index == MOUSE_BUTTON_LEFT and run.phase != Run.Phase.PLAN:
-			_click(_cell(get_local_mouse_position()))
+			_click(_cell(make_input_local(event).position))
 
 func _cell(point: Vector2) -> Vector2i:
 	var lane := roundi((point.y - 138.0) / 100.0)
@@ -272,10 +218,9 @@ func _click(cell: Vector2i) -> void:
 	if cell.x < 0:
 		return
 	var unit := run.at(cell.x, cell.y)
-	if run.phase == Run.Phase.RITUAL and rite == 2 and unit != null:
-		rite_target = unit.id
-		sound.play("move")
-		_sync()
+	intel.inspected_id = unit.id if unit != null else 0
+	if run.phase == Run.Phase.RITUAL and unit != null:
+		camp.select_target(self, unit.id)
 	elif run.phase == Run.Phase.PLAN:
 		if selected == 0:
 			if unit != null:
@@ -299,7 +244,7 @@ func _physics_process(_delta: float) -> void:
 	_reset_recoil()
 	resolution_time = time
 	if run.phase == Run.Phase.RITUAL:
-		_select_rite(0 if not run.graves.is_empty() else 1)
+		camp.open(run)
 	if run.phase == Run.Phase.VICTORY:
 		sound.play("rite")
 	_sync()
@@ -363,6 +308,7 @@ func _process(delta: float) -> void:
 	health_trace = move_toward(health_trace, float(run.health), delta * 36)
 	held_overlay.queue_redraw()
 	hover_cell = _cell(get_local_mouse_position())
+	intel.update_inspection(self)
 	necro_hurt = maxf(0.0, necro_hurt - delta * 2.5)
 	for i in range(effects.size() - 1, -1, -1):
 		if time - float(effects[i]["start"]) > 0.75:
@@ -370,6 +316,7 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func _battle_event(event: Dictionary) -> void:
+	event = event.duplicate()
 	var kind: String = event["kind"]
 	if kind == "breach":
 		breached += 1
@@ -416,7 +363,8 @@ func _draw() -> void:
 	art.draw_arena(self, time)
 	_draw_board()
 	lift.draw_target(self)
-	_draw_forecast()
+	intel.draw_forecast(self)
+	intel.draw_warning(self)
 	art.draw_actor(self, "necromancer", Vector2(90, 385), time, 0.0, necro_hurt)
 	var on_field: Array[Run.Fighter] = []
 	on_field.append_array(run.allies)
@@ -437,21 +385,24 @@ func _draw() -> void:
 			_draw_health(unit, feet_by_id[unit.id])
 	_draw_effects()
 	_draw_hud()
+	intel.draw_boss(self)
 	if run.phase == Run.Phase.RITUAL:
-		_draw_ritual()
+		camp.draw(self)
 	elif run.phase in [Run.Phase.VICTORY, Run.Phase.DEFEAT]:
 		_draw_ending()
 	_draw_controls()
+	intel.draw_inspection(self)
 
 func _actor_order(a: Run.Fighter, b: Run.Fighter) -> bool:
 	return a.id < b.id if a.lane == b.lane else a.lane < b.lane
 
 func _feet(unit: Run.Fighter) -> Vector2:
-	return Vector2(unit.x + contact_offsets.get(unit.id, 0.0), _lane_y(unit.lane) + 31.0)
+	return Vector2(unit.x + contact_offsets.get(unit.id, 0.0),
+		369.0 if unit.kind == "giant" else _lane_y(unit.lane) + 31.0)
 
 func _draw_board() -> void:
 	var planning := run.phase == Run.Phase.PLAN
-	var improving := run.phase == Run.Phase.RITUAL and rite == 2
+	var improving := run.phase == Run.Phase.RITUAL and camp.wants_target(run)
 	if not planning and not improving:
 		return
 	for lane in Run.LANES:
@@ -462,10 +413,13 @@ func _draw_board() -> void:
 				continue
 			var x := Run.SLOT_X[slot]
 			var y := _lane_y(lane)
-			var active := unit != null and unit.id == (selected if planning else rite_target)
+			var active := unit != null and unit.id == (selected if planning else camp.target)
 			var hovering := lift.held_id == 0 and hover_cell == Vector2i(lane, slot)
 			var tint := Color(0.34, 0.72, 0.65, 0.10) if selected > 0 or improving else Color(0.7, 0.6, 0.42, 0.045)
 			var edge := Color(0.57, 0.77, 0.68, 0.43) if selected > 0 or improving else Color(0.76, 0.63, 0.42, 0.24)
+			if improving and not camp.accepts(run, unit.id):
+				tint = Color(BLOOD, 0.08)
+				edge = Color(BLOOD, 0.45)
 			if active or hovering:
 				edge = GOLD if active else TEAL
 				tint = Color(edge, 0.22)
@@ -478,61 +432,6 @@ func _draw_board() -> void:
 				hud.gem(self, Vector2(x, y - 38), HUD.GOLD, true, time)
 			elif unit == null and selected > 0:
 				_diamond(x, y + 5, 3, edge)
-
-func _draw_forecast() -> void:
-	if run.phase != Run.Phase.PLAN:
-		return
-	var schedule: Array = Run.WAVES[run.wave]
-	draw_rect(Rect2(1256, 96, 7, 486), Color("#1a1420"))
-	draw_rect(Rect2(1257, 96, 1, 486), Color("#6b533d"))
-	draw_rect(Rect2(1261, 96, 1, 486), Color("#382a35"))
-	hud.rivet(self, Vector2(1259, 96))
-	hud.rivet(self, Vector2(1259, 582))
-	for lane in Run.LANES:
-		var hounds := 0
-		var knights := 0
-		var arrivals: Array[String] = []
-		for entry: Array in schedule:
-			if int(entry[1]) != lane:
-				continue
-			arrivals.append(String(entry[2]))
-			if entry[2] == "hound":
-				hounds += 1
-			else:
-				knights += 1
-		var y := _lane_y(lane)
-		var total := arrivals.size()
-		if total == 0:
-			draw_line(Vector2(1206, y), Vector2(1257, y), Color("#665446"))
-			_diamond(1206, y, 2, Color("#817061"))
-			_label("Тихо", 1161, y + 5, 13, Color("#b5a4a7"))
-			continue
-		for i in total:
-			var x := 975.0 - (total - 1 - i) * 87.0
-			art.draw_actor(self, arrivals[i], Vector2(x, y + 31), time + i * 0.31, 0.0, 0.0)
-		var defended := false
-		for slot in Run.SLOTS:
-			defended = defended or run.at(lane, slot) != null
-		var hue := HUD.GOLD if defended else HUD.BLOOD
-		var rim := hue.darkened(0.49)
-		draw_rect(Rect2(1237, y - 4, 23, 8), Color("#221821"))
-		draw_rect(Rect2(1237, y - 4, 21, 1), rim)
-		hud.plate(self, Rect2(1046, y - 30, 198, 60), Color("#29212b"), rim, 10, 0.72)
-		hud.rivet(self, Vector2(1056, y), rim)
-		hud.rivet(self, Vector2(1235, y), rim)
-		var line_y := y - 5 if hounds > 0 and knights > 0 else y + 5
-		if hounds > 0:
-			hud.icon(self, "hound", Vector2(1076, line_y - 5), hue)
-			_label("%d × Гончая" % hounds, 1091, line_y, 15)
-			line_y += 20
-		if knights > 0:
-			hud.icon(self, "guard", Vector2(1076, line_y - 5), hue)
-			_label("%d × Рыцарь" % knights, 1091, line_y, 15)
-		if not defended:
-			var damage := hounds * int(Run.STATS["hound"][5]) + knights * int(Run.STATS["knight"][5])
-			hud.facet(self, Rect2(1188, y - 20, 40, 40), 6, Color("#3a2129"))
-			hud.icon(self, "heart", Vector2(1208, y - 8), hue, 1)
-			_center("−%d" % damage, 1208, y + 13, 14, hue)
 
 func _draw_arrows() -> void:
 	for arrow in run.arrows:
@@ -556,6 +455,8 @@ func _arrow_tip(arrow: Run.Arrow) -> Vector2:
 		release_tip.y + arrow.offset * spread)
 
 func _draw_health(unit: Run.Fighter, feet: Vector2) -> void:
+	if unit.kind in ["giant", "elder"]:
+		return
 	var ally := unit.slot >= 0
 	var width := 45.0 if ally else 35.0
 	var y := feet.y + 2.0
@@ -565,16 +466,20 @@ func _draw_health(unit: Run.Fighter, feet: Vector2) -> void:
 		TEAL if ally else BLOOD)
 	if ally and run.phase != Run.Phase.BATTLE:
 		_center("%s%s" % [Run.NAMES[unit.kind], " +%d" % unit.level if unit.level else ""],
-			feet.x, y + 20, 14, TEAL if unit.level else BONE)
-	elif ally and unit.level:
-		_diamond(feet.x + 29, y + 2, 4, TEAL)
+			feet.x, y + 20, 14, GOLD if unit.rare else (TEAL if unit.level else BONE))
+	if unit.rare:
+		_diamond(feet.x - width * 0.5 - 9, y + 2, 5, GOLD)
+	if unit.poison > 0:
+		hud.icon(self, "poison", feet + Vector2(-12, -65), Color("#b9e780"), 2)
+	if unit.stun > 0:
+		hud.icon(self, "stun", feet + Vector2(12, -65), GOLD, 2)
 
 func _draw_effects() -> void:
 	var launch_age := time - launch_time
 	if run.phase == Run.Phase.BATTLE and launch_age < 0.85:
 		var alpha := 1.0 - launch_age / 0.85
 		var attack_lanes: Dictionary = {}
-		for entry: Array in Run.WAVES[run.wave]:
+		for entry: Array in run.waves[run.wave]:
 			attack_lanes[int(entry[1])] = true
 		for lane: int in attack_lanes:
 			var p := Vector2(1256 - launch_age * 145, _lane_y(lane))
@@ -636,26 +541,31 @@ func _draw_hud() -> void:
 	_draw_console()
 
 func _draw_wave_header() -> void:
-	var first_gem_x := 452
-	var gem_spacing := 37
-	hud.plate(self, Rect2(424, 13, 434, 55), Color("#201a25"), Color("#624934"), 13, 0.72)
-	draw_rect(Rect2(first_gem_x, 39, (Run.WAVES.size() - 1) * gem_spacing, 3), Color("#6d4c33"))
-	for i in Run.WAVES.size():
-		var hue := TEAL if i < run.wave else (HUD.GOLD if i == run.wave else Color("#4c394f"))
-		hud.gem(self, Vector2(first_gem_x + i * gem_spacing, 40), hue, i == run.wave, time)
-	_label("ВОЛНА  %d / %d" % [run.wave + 1, Run.WAVES.size()], 603, 33, 12, GOLD)
-	_label(Run.WAVE_NAMES[run.wave], 602, 55, 24, BONE, true)
+	var first_gem_x := 435
+	var gem_spacing := 21
+	hud.plate(self, Rect2(416, 13, 388, 55), Color("#201a25"), Color("#624934"), 13, 0.72)
+	draw_rect(Rect2(first_gem_x, 38, (run.waves.size() - 1) * gem_spacing, 3), Color("#6d4c33"))
+	for i in run.waves.size():
+		var x := first_gem_x + i * gem_spacing
+		var hue := TEAL if i < run.wave else (HUD.GOLD if i == run.wave else Color("#5e4560"))
+		if run.phase == Run.Phase.VICTORY:
+			hue = TEAL
+		hud.gem(self, Vector2(x, 39), hue, i == run.wave, time)
+		if i + 1 in Run.SHOP_AFTER:
+			_diamond(x, 56, 3, GOLD)
+	_center("ВОЛНА %d / %d" % [run.wave + 1, run.waves.size()], 696, 32, 12, GOLD)
+	_center(Run.WAVE_NAMES[run.wave], 696, 54, 16, BONE, true)
 
 func _draw_health_header() -> void:
 	var hue := BLOOD if run.health <= run.max_health / 3.0 else TEAL
-	hud.icon(self, "heart", Vector2(919, 30), hue, 2)
-	_label("Некромант", 936, 34, 14, BONE)
+	hud.icon(self, "heart", Vector2(977, 30), hue, 2)
+	_label("Некромант", 991, 34, 14, BONE)
 	var value := "%d / %d" % [run.health, run.max_health]
 	var width := hud.sans.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
-	_label(value, 1169 - width, 35, 17, hue)
-	var box := Rect2(908, 42, 270, 19)
+	_label(value, 1177 - width, 35, 17, hue)
+	var box := Rect2(966, 42, 215, 19)
 	hud.plate(self, box, Color("#211925"), Color("#92714f"), 7)
-	var lumen := Rect2(916, 47, 254, 9)
+	var lumen := Rect2(974, 47, 199, 9)
 	var amount := floorf(lumen.size.x * run.health / run.max_health)
 	var trace := floorf(lumen.size.x * health_trace / run.max_health)
 	draw_rect(lumen, Color("#110e18"))
@@ -671,116 +581,50 @@ func _draw_health_header() -> void:
 		hud.glow(self, box.get_center(), 53, BLOOD, necro_hurt * 2.0)
 
 func _draw_console() -> void:
-	var heading := ""
-	var detail := ""
-	var instruction := ""
-	var subtext := ""
 	var glyph := "grid"
+	var heading := "Расстановка"
+	var detail := "Перетащи бойца или выбери клетки"
+	var instruction := "Наведи на прогноз, чтобы увидеть очередь."
+	var note := "Сердце показывает урон от прорыва."
 	match run.phase:
 		Run.Phase.PLAN:
-			heading = "Расстановка"
-			detail = "Перетащи бойца или нажми на него"
-			instruction = "Враги идут по отмеченным линиям"
-			subtext = "Сердце на пластине показывает урон от прорыва"
-			var unit := run.find_fighter(run.allies, lift.held_id if lift.held_id != 0 else selected)
-			if unit != null:
+			if lift.held_id != 0 or selected != 0:
 				glyph = "hand"
-				detail = "%s №%d" % [Run.NAMES[unit.kind], unit.id]
 				instruction = "Отпусти бойца на клетке" if lift.held_id != 0 else "Выбери клетку"
-				subtext = "На занятой клетке бойцы поменяются местами · Esc — отмена"
+				note = "Занятая клетка меняет бойцов местами."
 		Run.Phase.BATTLE:
 			glyph = "guard"
 			heading = "Оборона"
-			detail = "Прорывов через строй: %d" % breached
-			instruction = "Волна началась"
-			if time - launch_time < 1.8:
-				subtext = Run.WAVE_NAMES[run.wave]
-			elif breached > 0:
-				instruction = "Потеряно здоровья: %d" % (wave_health - run.health)
-			else:
-				instruction = ""
+			detail = "Прорывов через строй · %d" % breached
+			instruction = "Потеряно здоровья · %d" % (wave_health - run.health) if breached else ""
+			note = ""
 		Run.Phase.RITUAL:
 			glyph = "raise"
-			heading = "Один обряд"
-			detail = "Кладбище: %d  ·  Строй исцелён" % run.graves.size()
-			subtext = ["Верни погибшего с его улучшениями.", "Призови нового бойца в строй.",
-				"Выбери бойца на поле. Он получит +16 здоровья и +5 урона."][rite]
+			heading = "Перед волной %d" % (run.wave + 1)
+			detail = "%s · Кладбище %d" % ["Строй погиб" if run.allies.is_empty() else "Строй исцелён", run.graves.size()]
+			instruction = camp.leave_hint(run)
+			note = "Торговец в лагере." if not run.shop.is_empty() else "Торговец приходит после волн 2, 5 и 7."
 		_:
 			glyph = "skull"
 			heading = "Дозор окончен"
-			detail = "Прорывов в этой волне: %d" % breached
+			detail = "Акт «Недовольные соседи»"
+			instruction = ""
+			note = ""
 	hud.medallion(self, Vector2(57, 662), glyph, HUD.GOLD, 21)
-	_label(heading, 89, 655, 30, HUD.GOLD, true)
+	_label(heading, 89, 655, 29, HUD.GOLD, true)
 	_label(detail, 90, 678, 14, BONE)
-	var divider := 330 if run.phase == Run.Phase.RITUAL else 403
-	draw_rect(Rect2(divider, 633, 1, 56), Color("#120e17"))
-	draw_rect(Rect2(divider + 1, 634, 1, 54), Color("#785639"))
-	_diamond(divider + 1, 661, 3, HUD.BRASS)
-	if not instruction.is_empty():
-		_label(instruction, 434, 654, 17, HUD.GOLD if necro_hurt == 0 else HUD.BLOOD)
-	if not subtext.is_empty():
-		_label(subtext, 357 if run.phase == Run.Phase.RITUAL else 435,
-			691 if run.phase == Run.Phase.RITUAL else 679, 14, ASH)
+	var divider := 387
+	draw_line(Vector2(divider, 633), Vector2(divider, 689), BORDER)
+	_diamond(divider, 662, 3, HUD.BRASS)
+	var width := 317 if camp_button.visible else 518
+	hud.paragraph(self, instruction, Rect2(407, 638, width, 36), 14, GOLD, 13)
+	hud.paragraph(self, note, Rect2(407, 674, width, 31), 13, ASH)
 
 func _draw_controls() -> void:
 	hud.control(self, mute, "silent" if sound.muted else "speaker", time)
 	hud.control(self, primary, "guard" if run.phase == Run.Phase.BATTLE else "flame", time, true)
-	var emblems := ["raise", "flame", "sword"]
-	for i in tabs.size():
-		hud.control(self, tabs[i], emblems[i], time, false, i == rite)
-	var unit_icons := {"sword": "sword", "guard": "guard", "archer": "archer"}
-	for i in choices.size():
-		if not choices[i].visible:
-			continue
-		var kind: String
-		var active: bool
-		if rite == 0:
-			var unit := run.graves[rite_page * choices.size() + i]
-			kind = unit.kind
-			active = rite_target == unit.id
-		else:
-			kind = RECRUITS[i]
-			active = recruit == kind
-		hud.control(self, choices[i], unit_icons[kind], time, false, active)
-	hud.control(self, prev_choice, "", time)
-	hud.control(self, next_choice, "", time)
-
-func _draw_ritual() -> void:
-	hud.plate(self, Rect2(1019, 117, 239, 437), Color("#29212e"), HUD.BRASS, 16, 0.86)
-	for p in [Vector2(1033, 132), Vector2(1244, 132), Vector2(1033, 540), Vector2(1244, 540)]:
-		hud.rivet(self, p)
-	var title: String = ["Кладбище", "Призыв", "Усиление"][rite]
-	_center(title, 1138, 161, 28, BONE, true)
-	draw_line(Vector2(1050, 176), Vector2(1227, 176), BORDER)
-	hud.gem(self, Vector2(1138, 176), HUD.GOLD, false, time)
-	if rite == 0:
-		_center("Выбери, кого вернуть", 1138, 197, 15, ASH)
-		var chosen := run.find_fighter(run.graves, rite_target)
-		if chosen != null:
-			_center("Все улучшения сохранятся", 1138, 480, 14, TEAL)
-			_center("Встанет на линию %d" % (run.ritual_slot().x + 1), 1138, 498, 14, ASH)
-	elif rite == 1:
-		_center("Выбери, кого призвать", 1138, 197, 15, ASH)
-		if not recruit.is_empty():
-			_center("Встанет на линию %d" % (run.ritual_slot().x + 1), 1138, 443, 14, TEAL)
-			if recruit == "archer":
-				_center("Стреляет вдоль ряда", 1138, 468, 14, ASH)
-			elif recruit == "guard":
-				_center("144 здоровья", 1138, 468, 14, ASH)
-			else:
-				_center("27 урона в ближнем бою", 1138, 468, 14, ASH)
-	else:
-		_center("Укажи бойца на поле", 1138, 209, 15, ASH)
-		var unit := run.find_fighter(run.allies, rite_target)
-		if unit != null:
-			_center("%s №%d" % [Run.NAMES[unit.kind], unit.id], 1138, 257, 18, TEAL)
-		_center("+16 здоровья", 1138, 302, 16)
-		_center("+5 урона", 1138, 331, 16)
-		if unit == null or unit.kind == "archer":
-			_center("Двойной выстрел", 1138, 402, 17, GOLD)
-			_center("Первое усиление лучника", 1138, 430, 14, ASH)
-	if run.health < wave_health:
-		_center("Потеряно здоровья: %d" % (wave_health - run.health), 1138, 573, 15, BLOOD)
+	hud.control(self, camp_button, "raise", time)
+	intel.draw_controls(self)
 
 func _draw_ending() -> void:
 	var win := run.phase == Run.Phase.VICTORY
@@ -796,7 +640,9 @@ func _draw_ending() -> void:
 		draw_line(Vector2(640 + side * 45, 263), Vector2(640 + side * 124, 263), HUD.BRASS)
 		hud.gem(self, Vector2(640 + side * 130, 263), accent, win, time)
 	_center("Дозор устоял" if win else "Некромант пал", 640, 336, 42, BONE, true)
-	_center("Все четыре волны отражены" if win else "Оборона прорвана на волне %d" % (run.wave + 1),
+	_center("Все восемь волн отражены" if win else "Оборона прорвана на волне %d" % (run.wave + 1),
 		640, 371, 19, accent)
 	_center("В строю: %d    ·    На кладбище: %d" % [run.allies.size(), run.graves.size()],
 		640, 410, 17, ASH)
+
+	_center("Номер забега · %d" % run.seed_value, 640, 438, 13, ASH)

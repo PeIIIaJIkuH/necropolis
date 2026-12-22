@@ -147,12 +147,12 @@ func _sample_group(kind: String, target_kind: String) -> String:
 	match kind:
 		"hit":
 			match target_kind:
-				"knight", "guard": return "metal"
+				"knight", "guard", "militia": return "metal"
 				"hound": return "hide"
 				_: return "bone"
 		"death":
 			match target_kind:
-				"knight", "guard": return "fall_armor"
+				"knight", "guard", "militia", "peasant", "hunter", "elder", "giant": return "fall_armor"
 				"hound": return "fall_hound"
 				_: return "fall_bone"
 		"shot": return "bow"

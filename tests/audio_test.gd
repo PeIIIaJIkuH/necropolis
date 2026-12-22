@@ -31,9 +31,12 @@ func _test() -> void:
 	_check(sound._ambient.stream.loop_mode == AudioStreamWAV.LOOP_FORWARD, "Ambience must loop.")
 
 	var cases := [
-		["hit", "knight", "metal"], ["hit", "guard", "metal"],
+		["hit", "knight", "metal"], ["hit", "guard", "metal"], ["hit", "militia", "metal"],
 		["hit", "hound", "hide"], ["hit", "sword", "bone"], ["hit", "", "bone"],
 		["death", "knight", "fall_armor"], ["death", "guard", "fall_armor"],
+		["death", "militia", "fall_armor"], ["death", "peasant", "fall_armor"],
+		["death", "hunter", "fall_armor"], ["death", "elder", "fall_armor"],
+		["death", "giant", "fall_armor"],
 		["death", "hound", "fall_hound"], ["death", "", "fall_bone"],
 		["shot", "", "bow"], ["lift", "", "lift"], ["drop", "", "drop"],
 		["move", "", "drop"], ["return", "", "return"], ["start", "", "start"],

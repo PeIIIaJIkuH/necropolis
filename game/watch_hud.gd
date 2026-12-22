@@ -22,6 +22,9 @@ const ICONS := {
 	"silent": ["....a....", "...aa.a.a", "aaaab..a.", "abbab..a.", "aaaab.a.a", "...aa....", "....a...."],
 	"chevron": ["aa.....", "..aa...", "....aa.", ".....aa", "....aa.", "..aa...", "aa....."],
 	"raise": ["...aaa...", "..aabaa..", "..a.a.a..", "...aaa...", "....a....", "..aaaaa..", ".accccc..", "accccccca"],
+	"relic": ["...aaa...", "..abcca..", ".abbbcca.", "abbaaacca", ".abbbcca.", "..abcca..", "...aaa..."],
+	"poison": ["....a....", "...aba...", "...aba...", "..abbba..", ".abbbbca.", ".abbbbca.", "..accca.."],
+	"stun": ["....a....", "....a....", ".a..a..a.", "..aaaaa..", "aaaaaaaac", "..aaaaa..", ".a..a..a.", "....c...."],
 }
 
 var accent: Font = ThemeDB.fallback_font
@@ -229,3 +232,45 @@ func _engraved(c: CanvasItem, value: String, p: Vector2, hue: Color) -> void:
 	p.x = roundf(p.x - width * 0.5)
 	c.draw_string(stamp, p + Vector2(1, 2), value, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color("#ffe1a2"))
 	c.draw_string(stamp, p, value, HORIZONTAL_ALIGNMENT_LEFT, -1, size, hue)
+
+func layout_paragraph(value: String, width: float, size: int) -> TextParagraph:
+	var block := TextParagraph.new()
+	block.width = width
+	block.break_flags = TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
+	block.add_string(value, sans, size)
+	return block
+
+func fit_paragraph(value: String, area: Rect2, size: int, min_size: int) -> TextParagraph:
+	var block := layout_paragraph(value, area.size.x, size)
+	while size > min_size and block.get_size().y > area.size.y:
+		size -= 1
+		block = layout_paragraph(value, area.size.x, size)
+	return block
+
+func paragraph(c: CanvasItem, value: String, area: Rect2, size: int, hue: Color, min_size: int = 0) -> void:
+	if value.is_empty():
+		return
+	var block := fit_paragraph(value, area, size, min_size if min_size > 0 else size)
+	block.draw(c.get_canvas_item(), area.position, hue)
+
+static func souls(amount: int) -> String:
+	var ending := "душ"
+	if amount % 100 < 11 or amount % 100 > 14:
+		match amount % 10:
+			1: ending = "душа"
+			2, 3, 4: ending = "души"
+	return "%d %s" % [amount, ending]
+
+static func wrap_tooltip(value: String) -> String:
+	var result: Array[String] = []
+	for source in value.split("\n"):
+		var line := ""
+		for word in source.split(" ", false):
+			if not line.is_empty() and line.length() + word.length() > 72:
+				result.append(line)
+				line = ""
+			if not line.is_empty():
+				line += " "
+			line += word
+		result.append(line)
+	return "\n".join(result)

@@ -22,6 +22,7 @@ func _run_test() -> void:
 	watch.run.move(guard.id, 3, 2)
 	guard.hp = 1000
 	watch.run.wave = 2
+	watch.run.waves[2] = [[0.0, 3, "knight"], [0.36, 3, "hound"]]
 	watch._confirm()
 
 	var knight: Run.Fighter
