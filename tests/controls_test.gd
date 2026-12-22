@@ -191,7 +191,7 @@ func _visit_shop(watch: Watch, archer: Run.Fighter) -> void:
 	])
 	watch._sync()
 	_press(watch.camp.cards[0])
-	_check(watch.camp.cards[0].tooltip_text.contains("3 души") and watch.camp.apply.disabled,
+	_check(String(watch.camp.cards[0].get_meta("tooltip_title")).contains("3 души") and watch.camp.apply.disabled,
 		"Стоимость и эффект видны до покупки, для дара нужна цель.")
 	_click(Vector2(archer.x, watch._lane_y(archer.lane)))
 	_press(watch.camp.apply)
@@ -276,7 +276,7 @@ func _check_wipe(watch: Watch) -> void:
 	watch._sync()
 	var index := run.graves.find(archer)
 	var card := watch.camp.cards[index]
-	_check(card.tooltip_text.contains("Даров %d" % (Run.GIFTS.size() * 2)) and card.tooltip_text.contains("Яд ×2\nВампиризм ×2"),
+	_check(String(card.get_meta("tooltip_title")).contains("Даров %d" % (Run.GIFTS.size() * 2)) and card.tooltip_text.contains("Яд ×2\nВампиризм ×2"),
 		"На карточке погибшего видно число даров и список при наведении.")
 	_press(card)
 	_check(watch.camp.previous.visible and not watch.camp.apply.disabled,

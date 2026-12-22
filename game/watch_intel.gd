@@ -2,6 +2,7 @@ extends RefCounted
 
 const Run = preload("res://game/run.gd")
 const HUD = preload("res://game/watch_hud.gd")
+const Tooltip = preload("res://game/watch_tooltip.gd")
 const FORECAST_X := 1019
 const CAMP_X := 582
 const GIANT_SUMMARY := "Общая цель для всех линий. Броня гасит 60% урона стрел."
@@ -10,9 +11,9 @@ const RELIC_TEXT_HEIGHT := 44.0
 const RELIC_ROW_HEIGHT := 67
 const INTEL_X := 576
 const INTEL_WIDTH := 677
-const ARMOR_HINT := "Броня поглощает 60% урона стрел. Яд и удары действуют полностью."
-const GIANT_HINT := "Одна цель на все пять линий. Бей с разных рядов. Красная подсветка предупреждает об ударе по ряду. При половине здоровья удары учащаются. Прорыв смертелен."
-const ELDER_HINT := "Сначала посылает подкрепления, затем выходит сам. Перед восьмой волной проверь очередь на каждой линии. Его выход отмечен обратным отсчётом. Прорыв смертелен."
+const ARMOR_HINT := "Броня гасит 60% урона стрел. Яд и удары наносят полный урон."
+const GIANT_HINT := "Одна цель на все пять линий. Бьёт по красному ряду. Потеряв половину здоровья, бьёт чаще. Прорыв смертелен."
+const ELDER_HINT := "Сначала посылает подкрепление. Таймер покажет, когда он сам выйдет на поле. Прорыв смертелен."
 
 var boss: Button
 var relics: Button
@@ -27,7 +28,7 @@ func setup(view) -> void:
 	boss = view._button("", Rect2(811, 12, 144, 28), _toggle.bind(view, "boss"))
 	relics = view._button("", Rect2(811, 42, 144, 28), _toggle.bind(view, "relics"))
 	for lane in Run.LANES:
-		var hint := Control.new()
+		var hint := Tooltip.TargetZone.new()
 		hint.mouse_filter = Control.MOUSE_FILTER_STOP
 		view.add_child(hint)
 		lanes.append(hint)
@@ -41,7 +42,7 @@ func setup(view) -> void:
 		relic_hints.append(_tooltip_zone(view))
 
 func _tooltip_zone(view) -> Control:
-	var hint := Control.new()
+	var hint := Tooltip.TargetZone.new()
 	hint.mouse_filter = Control.MOUSE_FILTER_STOP
 	hint.hide()
 	view.add_child(hint)
@@ -81,7 +82,8 @@ func giant_text_area(compact: bool) -> Rect2:
 func sync(view) -> void:
 	var run: Run = view.run
 	boss.text = "Босс · %s" % Run.NAMES[run.boss_kind]
-	boss.tooltip_text = HUD.wrap_tooltip("%s\n\n%s" % [_hint(run), ARMOR_HINT])
+	boss.tooltip_text = "%s\n\n%s" % [_hint(run), ARMOR_HINT]
+	Tooltip.title(boss, Run.NAMES[run.boss_kind])
 	relics.text = "Реликвии · %d" % run.relics.size()
 	relics.tooltip_text = "Эффекты собранных реликвий"
 	var compact := run.phase == Run.Phase.RITUAL
@@ -97,6 +99,7 @@ func sync(view) -> void:
 			hint.position = card.position
 			hint.size = card.size
 			hint.tooltip_text = boss.tooltip_text
+			Tooltip.title(hint, Run.NAMES["giant"])
 			continue
 		var rows: Array[String] = []
 		var armored := false
@@ -104,7 +107,8 @@ func sync(view) -> void:
 			var has_armor: bool = entry[2] in Run.ARMORED
 			armored = armored or has_armor
 			rows.append("%.2f с · %s%s" % [entry[0], Run.NAMES[entry[2]], " · броня" if has_armor else ""])
-		hint.tooltip_text = "Очередь на линии %d\n%s" % [lane + 1, "\n".join(rows)] if not rows.is_empty() else "В этой волне линия свободна."
+		Tooltip.title(hint, "Линия %d" % (lane + 1))
+		hint.tooltip_text = "\n".join(rows) if not rows.is_empty() else "В этой волне линия свободна."
 		if armored:
 			hint.tooltip_text += "\n\n" + ARMOR_HINT
 	overlay.visible = not panel.is_empty()
@@ -117,7 +121,8 @@ func sync(view) -> void:
 			var relic: Dictionary = Run.RELICS[run.relics[i]]
 			hint.position = Vector2(INTEL_X + 18, 130 + i * RELIC_ROW_HEIGHT)
 			hint.size = Vector2(INTEL_WIDTH - 36, RELIC_ROW_HEIGHT - 1)
-			hint.tooltip_text = HUD.wrap_tooltip("%s\n%s" % [relic["name"], relic["desc"]])
+			Tooltip.title(hint, relic["name"])
+			hint.tooltip_text = relic["desc"]
 
 func draw_controls(view) -> void:
 	view.hud.control(view, boss, "", view.time, false, panel == "boss")
@@ -287,4 +292,5 @@ func update_inspection(view) -> void:
 			var gift: Dictionary = Run.GIFTS[keys[i]]
 			hint.position = Vector2(20, 139 + i * 21)
 			hint.size = Vector2(145, 21)
-			hint.tooltip_text = HUD.wrap_tooltip("%s ×%d\n%s" % [gift["name"], unit.gifts[keys[i]], gift["desc"]])
+			Tooltip.title(hint, "%s ×%d" % [gift["name"], unit.gifts[keys[i]]])
+			hint.tooltip_text = gift["desc"]

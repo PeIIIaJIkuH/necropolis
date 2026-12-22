@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Gait := preload("res://art/crypt_gait.gd")
 const Sprites := preload("res://art/crypt_sprites.gd")
 const KINDS := ["militia", "peasant", "hunter", "elder"]
 # Ink, boot, skin shade / light, hair, three cloth values, trim, metal, steel, ivory.
@@ -152,14 +153,15 @@ var _ambushes: Dictionary[int, Ambush] = {}
 
 
 func draw(art, canvas: CanvasItem, kind: String, origin: Vector2, time: float, phase: float,
-		wind: float, strike: float, flash: float, moving: bool, actor_id: int) -> void:
+		wind: float, strike: float, flash: float, gait: Gait, actor_id: int) -> void:
 	if not _bodies.has(kind):
 		_bodies[kind] = Sprites.new().bake(BODIES[kind], PALETTES[kind])
 	if _shield.is_empty() and kind == "militia":
 		_shield = Sprites.new().bake(SHIELD, SHIELD_PALETTE)
-	var gait := fposmod(-origin.x / 64.0, 1.0)
-	var sway := sin(gait * TAU) if moving else 0.0
-	var bob := roundi(cos(gait * TAU * 2.0)) if moving else roundi(sin(time * 3.0) * 0.6)
+	var weight := gait.weight if gait != null else 0.0
+	var phase_walk := gait.phase if gait != null else 0.0
+	var sway := sin(phase_walk * TAU) * weight
+	var bob := roundi(lerpf(sin(time * 3.0) * 0.6, cos(phase_walk * TAU * 2.0), weight))
 	var body := Vector2i(roundi(wind * 2.0 - strike * 3.0), bob)
 	var palette: String = PALETTES[kind]
 	var colored := palette.split(" ")
@@ -168,19 +170,17 @@ func draw(art, canvas: CanvasItem, kind: String, origin: Vector2, time: float, p
 	var sleeve := Color(colored[6]).lerp(art.EDGE, flash * 0.67)
 	var skin := Color(colored[3]).lerp(art.EDGE, flash * 0.67)
 	var boots := Color(colored[5]).lerp(art.EDGE, flash * 0.67)
-	for side: int in [-1, 1]:
-		var step: Vector3 = art._knight_step(fposmod(gait + (0.5 if side < 0 else 0.0), 1.0), side * 1.2)
-		if not moving:
-			step = Vector3(side * 5.0 - strike * 2.0, 0, 0)
-		var ankle := Vector2i(roundi(step.x), -3 - roundi(step.y))
+	for side: int in [1, -1]:
+		var step := gait.foot(0 if side < 0 else 1) if gait != null else Vector2i(side * 5, 0)
+		var ankle := step + Vector2i(0, -3)
 		var hip := body + Vector2i(side * 4, -13)
-		var knee := (ankle + hip) / 2 + Vector2i(-2, -roundi(step.y * 0.5))
+		var knee := Gait.knee(hip, ankle, -step.y)
 		art._line(canvas, origin, hip, knee, 6, ink, 1)
 		art._line(canvas, origin, knee, ankle, 5, ink, 1)
-		var trouser := boots if side < 0 else boots.lightened(0.19)
+		var trouser := boots if side > 0 else boots.lightened(0.19)
 		art._line(canvas, origin, hip, knee, 4, trouser, 1)
 		art._line(canvas, origin, knee, ankle, 3, leather, 1)
-		var toe := ankle + Vector2i(-4, 1 + roundi(step.z))
+		var toe := ankle + Vector2i(-4, 1)
 		art._line(canvas, origin, ankle + Vector2i(2, 1), toe, 3, ink, 1)
 		art._line(canvas, origin, ankle, toe - Vector2i(0, 1), 1, leather.lightened(0.32), 1)
 

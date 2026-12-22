@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Gait := preload("res://art/crypt_gait.gd")
 const PIXEL := 4.0
 const INK := Color("#241923")
 const DARK_SKIN := Color("#82463e")
@@ -84,7 +85,7 @@ var _parts: Dictionary = {}
 
 
 func draw(art, canvas: CanvasItem, origin: Vector2, time: float, wind: float, strike: float,
-		flash: float, moving: bool) -> void:
+		flash: float, gait: Gait) -> void:
 	if _parts.is_empty():
 		_parts = {
 			"head": _bake(HEAD, Rect2i(2, -19, 34, 32)),
@@ -93,14 +94,15 @@ func draw(art, canvas: CanvasItem, origin: Vector2, time: float, wind: float, st
 			"boot": _bake(BOOT, Rect2i(-13, -7, 21, 15)),
 		}
 	art._halo(canvas, origin + Vector2(66, 172), Vector2(174, 46), INK, 0.76)
-	var gait := fposmod(-origin.x / 108.0, 1.0)
-	var swing := sin(gait * TAU) if moving else 0.0
-	var bob := 1.5 * cos(gait * TAU * 2.0) if moving else 0.6 * sin(time * 3.3)
+	var weight := gait.weight if gait != null else 0.0
+	var phase := gait.phase if gait != null else 0.0
+	var swing := sin(phase * TAU) * weight
+	var bob := lerpf(0.6 * sin(time * 3.3), 1.5 * cos(phase * TAU * 2.0), weight)
 	var trunk := Vector2i(roundi(wind * 3.0 - strike * 4.0), -10 + roundi(bob - 2.0 * wind + 3.0 * strike))
-	var rear_step := _step(gait + 0.5) if moving else Vector2i.ZERO
-	var front_step := _step(gait) if moving else Vector2i.ZERO
-	_leg(canvas, origin, trunk + Vector2i(27, 3), Vector2i(28, 36) + rear_step, true, flash)
-	_leg(canvas, origin, trunk + Vector2i(13, 3), Vector2i(16, 39) + front_step, false, flash)
+	var rear_step := gait.foot(1) if gait != null else Vector2i(28, 0)
+	var front_step := gait.foot(0) if gait != null else Vector2i(16, 0)
+	_leg(canvas, origin, trunk + Vector2i(27, 3), rear_step + Vector2i(0, 36), -rear_step.y, true, flash)
+	_leg(canvas, origin, trunk + Vector2i(13, 3), front_step + Vector2i(0, 39), -front_step.y, false, flash)
 	var rear_shoulder := trunk + Vector2i(32, -24)
 	var rear_fist := Vector2i(33 + roundi(swing * 2.0), -5 - roundi(wind * 17.0 + strike * 7.0))
 	_arm(canvas, origin, rear_shoulder, rear_shoulder + Vector2i(4, 11), rear_fist, true, flash)
@@ -113,20 +115,9 @@ func draw(art, canvas: CanvasItem, origin: Vector2, time: float, wind: float, st
 	_arm(canvas, origin, shoulder, elbow, fist, false, flash)
 
 
-func _step(phase: float) -> Vector2i:
-	phase = fposmod(phase, 1.0)
-	const SUPPORT := 0.67
-	var reach := 108.0 * SUPPORT / (PIXEL * 2.0)
-	if phase < SUPPORT:
-		return Vector2i(roundi(lerpf(reach, -reach, phase / SUPPORT)), 0)
-	var travel := (phase - SUPPORT) / (1.0 - SUPPORT)
-	return Vector2i(roundi(lerpf(-reach, reach, smoothstep(0.0, 1.0, travel))),
-		-roundi(sin(travel * PI) * 7.0))
-
-
-func _leg(canvas: CanvasItem, origin: Vector2, hip: Vector2i, ankle: Vector2i,
+func _leg(canvas: CanvasItem, origin: Vector2, hip: Vector2i, ankle: Vector2i, lift: int,
 		rear: bool, flash: float) -> void:
-	var knee := (hip + ankle) / 2 + Vector2i(-2, -3)
+	var knee := Gait.knee(hip, ankle, lift) + Vector2i(0, -3)
 	var cloth := DENIM_SHADE if rear else DENIM
 	var light := DENIM if rear else DENIM_LIGHT
 	_segment(canvas, origin, hip, knee, 17, INK, flash)

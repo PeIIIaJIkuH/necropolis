@@ -3,7 +3,9 @@ extends Node2D
 const Run = preload("res://game/run.gd")
 const Art = preload("res://art/crypt_art.gd")
 const WatchAudio = preload("res://game/watch_audio.gd")
+const Mixer = preload("res://game/watch_mixer.gd")
 const HUD = preload("res://game/watch_hud.gd")
+const Tooltip = preload("res://game/watch_tooltip.gd")
 const Camp = preload("res://game/watch_camp.gd")
 const Intel = preload("res://game/watch_intel.gd")
 
@@ -29,8 +31,10 @@ const ARROW_SPREAD_START := Run.ARROW_SPEED * Run.STEP * 2.0
 var run := Run.new()
 var art := Art.new()
 var sound := WatchAudio.new()
+var mixer: Mixer
 var lift := preload("res://game/lift.gd").new()
 var hud := HUD.new()
+var tooltip: Tooltip
 var camp := Camp.new()
 var intel := Intel.new()
 var contact_offsets: Dictionary[int, float] = {}
@@ -69,6 +73,10 @@ func _ready() -> void:
 	camp_button = _button("В лагерь", Rect2(738, 637, 189, 45), _open_camp)
 	camp.setup(self)
 	intel.setup(self)
+	tooltip = Tooltip.new()
+	add_child(tooltip)
+	mixer = Mixer.new()
+	mixer.setup(self)
 	run.battle_event.connect(_battle_event)
 	_restart()
 	get_tree().auto_accept_quit = false
@@ -86,7 +94,7 @@ func _close() -> void:
 	get_tree().quit()
 
 func _button(value: String, area: Rect2, handler: Callable, main: bool = false) -> Button:
-	var button := Button.new()
+	var button := Tooltip.TargetButton.new()
 	button.text = value
 	button.position = area.position
 	button.size = area.size
@@ -103,6 +111,7 @@ func _button(value: String, area: Rect2, handler: Callable, main: bool = false) 
 	return button
 
 func _restart() -> void:
+	tooltip.forget()
 	lift.cancel(self)
 	launch_time = -10.0
 	rite_time = -10.0
@@ -127,6 +136,7 @@ func _restart() -> void:
 
 func _toggle_sound() -> void:
 	sound.toggle()
+	mixer.queue_redraw()
 	_sync()
 
 func _open_camp() -> void:
@@ -160,6 +170,7 @@ func _confirm() -> void:
 func _sync() -> void:
 	mute.tooltip_text = "Включить звук" if sound.muted else "Выключить звук"
 	mute.accessibility_name = mute.tooltip_text
+	mute.tooltip_text += "\nПКМ — громкость"
 	primary.disabled = false
 	match run.phase:
 		Run.Phase.PLAN:
@@ -169,7 +180,7 @@ func _sync() -> void:
 		Run.Phase.BATTLE:
 			primary.text = "Идёт бой"
 			primary.disabled = true
-			primary.tooltip_text = ""
+			primary.tooltip_text = "Расстановка и лагерь снова доступны после боя."
 		Run.Phase.RITUAL:
 			primary.text = "К расстановке"
 			primary.disabled = camp.required(run)
@@ -185,16 +196,21 @@ func _sync() -> void:
 	queue_redraw()
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT and is_node_ready():
+	if not is_node_ready():
+		return
+	if what in [NOTIFICATION_WM_MOUSE_EXIT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		tooltip.forget()
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		lift.cancel(self)
 
 func _input(event: InputEvent) -> void:
-	if not closing and lift.handle(self, event):
+	if not closing and not mixer.is_open() and (tooltip.handle(event) or lift.handle(self, event)):
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE:
+			tooltip.forget()
 			selected = 0
 			intel.reset()
 		if event.keycode == KEY_M:
@@ -309,6 +325,10 @@ func _process(delta: float) -> void:
 	held_overlay.queue_redraw()
 	hover_cell = _cell(get_local_mouse_position())
 	intel.update_inspection(self)
+	if lift.held_id == 0 and not mixer.is_open():
+		tooltip.update_hover(delta)
+	else:
+		tooltip.forget()
 	necro_hurt = maxf(0.0, necro_hurt - delta * 2.5)
 	for i in range(effects.size() - 1, -1, -1):
 		if time - float(effects[i]["start"]) > 0.75:

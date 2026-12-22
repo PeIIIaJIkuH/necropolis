@@ -260,17 +260,3 @@ static func souls(amount: int) -> String:
 			1: ending = "душа"
 			2, 3, 4: ending = "души"
 	return "%d %s" % [amount, ending]
-
-static func wrap_tooltip(value: String) -> String:
-	var result: Array[String] = []
-	for source in value.split("\n"):
-		var line := ""
-		for word in source.split(" ", false):
-			if not line.is_empty() and line.length() + word.length() > 72:
-				result.append(line)
-				line = ""
-			if not line.is_empty():
-				line += " "
-			line += word
-		result.append(line)
-	return "\n".join(result)

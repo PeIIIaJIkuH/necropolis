@@ -4,6 +4,7 @@ const Court := preload("res://art/crypt_court.gd")
 const Sprites := preload("res://art/crypt_sprites.gd")
 const Villagers := preload("res://art/crypt_villagers.gd")
 const Giant := preload("res://art/crypt_giant.gd")
+const Gait := preload("res://art/crypt_gait.gd")
 const KINDS := ["archer", "guard", "sword", "knight", "hound", "necromancer"]
 const INK := Color("#191426")
 const LEATHER := Color("#71566a")
@@ -25,19 +26,11 @@ const BOW_TIP := Vector2i(26, -19)
 const BOW_RELEASE := 0.55
 const BOW_SECOND_DELAY := 0.115
 const BOW_HOLD_PHASE := BOW_RELEASE + BOW_SECOND_DELAY / 0.48
-const KNIGHT_STRIDE := 64.0
-const KNIGHT_SUPPORT := 0.64
-const KNIGHT_SETTLE := 0.14
 const KNIGHT_DARK := Color("#211926")
 const KNIGHT_MAIL := Color("#494459")
 const KNIGHT_STEEL := Color("#787989")
 const KNIGHT_EDGE := Color("#b6b5be")
 const KNIGHT_CLOTH := Color("#862e45")
-
-class KnightTrack:
-	var last_draw: float
-	var last_step: float
-	var x: float
 
 var _court: ImageTexture
 var _portraits := {}
@@ -49,8 +42,9 @@ var _ribcage: Array[ImageTexture]
 var _pelvis: Array[ImageTexture]
 var _knight_shield: Array[ImageTexture]
 var _arena_time := 0.0
-var _knight_tracks: Dictionary[int, KnightTrack] = {}
-var _hound_frames: Array[Array] = []
+var _gait_tracks: Dictionary[int, Gait] = {}
+var _hound_stance: Array[ImageTexture]
+var _hound_body: Array[ImageTexture]
 var _ghost: Array[ImageTexture]
 var _glow: ImageTexture
 var _mist: ImageTexture
@@ -61,9 +55,9 @@ var _giant := Giant.new()
 func draw_arena(canvas: CanvasItem, time: float) -> void:
 	_arena_time = time
 	_villagers.prune(time)
-	for key in _knight_tracks.keys():
-		if time - _knight_tracks[key].last_draw > 0.40:
-			_knight_tracks.erase(key)
+	for key in _gait_tracks.keys():
+		if time - _gait_tracks[key].last_seen > 0.40:
+			_gait_tracks.erase(key)
 	_setup(canvas)
 	if _court == null:
 		_court = Court.new().bake()
@@ -92,9 +86,6 @@ func draw_arena(canvas: CanvasItem, time: float) -> void:
 		Vector2(255, 22), 0.15)
 
 
-# Moving enables the hound's gallop and the knight's walk.
-
-
 func draw_actor(canvas: CanvasItem, kind: String, feet: Vector2, time: float, attack: float,
 		hurt: float, moving: bool = false, actor_id: int = 0, recoil_age: float = -1.0) -> void:
 	if kind not in KINDS and kind not in Villagers.KINDS and kind != "giant":
@@ -106,21 +97,23 @@ func draw_actor(canvas: CanvasItem, kind: String, feet: Vector2, time: float, at
 	var flash := clampf(hurt, 0.0, 1.0)
 	var idle := sin(time * (3.4 if kind == "hound" else 2.5) + feet.x * 0.037 + feet.y * 0.021)
 	var origin := _snap(feet)
+	var gait := _enemy_gait(kind, actor_id, feet.x, moving)
 	if kind == "giant":
-		_giant.draw(self, canvas, origin, time, wind, strike, flash, moving)
+		origin.x = snappedf(feet.x, 4.0)
+		_giant.draw(self, canvas, origin, time, wind, strike, flash, gait)
 		return
 	var shadow_width := 61.0 if kind in ["hound", "necromancer"] else 48.0
 	_halo(canvas, origin + Vector2(1, 1), Vector2(shadow_width + 23, 22), INK, 0.65)
 	_halo(canvas, origin + Vector2(2, 1), Vector2(shadow_width, 11), Color("#100e19"), 0.7)
 	if kind in Villagers.KINDS:
-		_villagers.draw(self, canvas, kind, origin, time, phase, wind, strike, flash, moving, actor_id)
+		_villagers.draw(self, canvas, kind, origin, time, phase, wind, strike, flash, gait, actor_id)
 		return
 	if kind == "hound":
-		_hound(canvas, origin, idle, wind, strike, flash, time, moving)
+		_hound(canvas, origin, idle, wind, strike, flash, time, gait)
 		return
 	_cache_actor(kind)
 	if kind == "knight":
-		_knight(canvas, origin, feet, actor_id, idle, wind, strike, flash, moving)
+		_knight(canvas, origin, idle, wind, strike, flash, gait)
 		return
 	var chest := Vector2i(roundi(strike * 3.0 - wind * 2.0), -roundi((idle + 1.0) * 0.7 + wind))
 	if kind in ALLIES:
@@ -659,33 +652,34 @@ func _blade(canvas: CanvasItem, origin: Vector2, facing: int, shoulder: Vector2i
 		_line(canvas, origin, tip + Vector2i(3, -4), tip + Vector2i(4, 2), 1, lighter, facing)
 
 
-func _knight(canvas: CanvasItem, origin: Vector2, feet: Vector2, actor_id: int, idle: float,
-		wind: float, strike: float, flash: float, moving: bool) -> void:
-	# Keep the identified fighter's landing pose through the strike.
-	var track: KnightTrack = _knight_tracks.get(actor_id)
-	if moving and actor_id != 0:
-		if track == null:
-			track = KnightTrack.new()
-			_knight_tracks[actor_id] = track
-		track.last_step = _arena_time
-		track.x = feet.x
-	var has_track := track != null and absf(track.x - feet.x) <= 12.0
-	var weight := 1.0 if moving else 0.0
-	if has_track:
-		track.last_draw = _arena_time
-		weight = 1.0 - smoothstep(0.0, KNIGHT_SETTLE, _arena_time - track.last_step)
-	var gait := fposmod(-feet.x / KNIGHT_STRIDE, 1.0)
-	var transfer := cos(gait * TAU * 2.0)
-	var carry := sin(gait * TAU - 0.85) * weight
+func _enemy_gait(kind: String, actor_id: int, x: float, moving: bool) -> Gait:
+	if kind not in Villagers.KINDS and kind not in ["knight", "giant", "hound"]:
+		return null
+	if actor_id == 0:
+		return Gait.new(kind, x, _arena_time) if moving else null
+	var gait: Gait = _gait_tracks.get(actor_id)
+	if gait != null and (gait.kind != kind or _arena_time < gait.last_seen or absf(gait.last_position - x) > 80.0):
+		_gait_tracks.erase(actor_id)
+		gait = null
+	if gait == null:
+		if not moving:
+			return null
+		gait = Gait.new(kind, x, _arena_time)
+		_gait_tracks[actor_id] = gait
+	gait.update(x, _arena_time, moving)
+	return gait
+
+
+func _knight(canvas: CanvasItem, origin: Vector2, idle: float, wind: float, strike: float,
+		flash: float, gait: Gait) -> void:
+	var phase := gait.phase if gait != null else 0.0
+	var weight := gait.weight if gait != null else 0.0
+	var transfer := cos(phase * TAU * 2.0)
+	var carry := sin(phase * TAU - 0.85) * weight
 	var body := Vector2i(roundi(2.3 * weight - 2.0 * wind + 3.0 * strike),
 		roundi(lerpf(-(idle + 1.0) * 0.55, transfer * 1.2, weight) + wind - 0.7 * strike))
-	var back := Vector3(-5, 0, 0)
-	var front := Vector3(5, 0, 0)
-	if moving or has_track:
-		back = _knight_step(fposmod(gait + 0.5, 1.0), -1.2)
-		front = _knight_step(gait, 1.2)
-		back *= Vector3(1.0, weight, weight)
-		front *= Vector3(1.0, weight, weight)
+	var back := gait.foot(1) if gait != null else Vector2i(5, 0)
+	var front := gait.foot(0) if gait != null else Vector2i(-5, 0)
 	_knight_leg(canvas, origin, body + Vector2i(-4, -11), back, false, flash)
 	_knight_leg(canvas, origin, body + Vector2i(5, -11), front, true, flash)
 
@@ -700,30 +694,19 @@ func _knight(canvas: CanvasItem, origin: Vector2, feet: Vector2, actor_id: int, 
 
 	_blade(canvas, origin, -1, body + Vector2i(-5, -20), wind, strike, flash, true, -carry)
 	_sprite(canvas, _portraits["knight"], origin, body + Vector2i(-11, -37), -1, flash)
-	var drag := sin(gait * TAU * 2.0 - 1.05) * weight
+	var drag := sin(phase * TAU * 2.0 - 1.05) * weight
 	var shield := body + Vector2i(-2 + roundi(strike * 4.0 + carry * 1.7),
 		-24 + roundi(wind * 2.0 + drag * 1.4))
 	_sprite(canvas, _knight_shield, origin, shield, -1, flash)
 
 
-func _knight_step(phase: float, stagger: float) -> Vector3:
-	# During support the foot travels backwards by the exact distance the torso covers.
-	var reach := KNIGHT_STRIDE * KNIGHT_SUPPORT * 0.25
-	if phase <= KNIGHT_SUPPORT:
-		var planted := phase / KNIGHT_SUPPORT
-		return Vector3(lerpf(reach, -reach, planted) + stagger, 0, -smoothstep(0.78, 1.0, planted))
-	var swing := (phase - KNIGHT_SUPPORT) / (1.0 - KNIGHT_SUPPORT)
-	var lift := sin(swing * PI)
-	return Vector3(lerpf(-reach, reach, smoothstep(0.0, 1.0, swing)) + stagger,
-		lift * 4.6, lerpf(-1.0, 1.0, swing) * lift)
-
-
-func _knight_leg(canvas: CanvasItem, origin: Vector2, hip: Vector2i, step: Vector3,
+func _knight_leg(canvas: CanvasItem, origin: Vector2, hip: Vector2i, step: Vector2i,
 		near: bool, flash: float) -> void:
-	var ankle := Vector2i(roundi(step.x), -3 - roundi(step.y))
-	var knee := Vector2i(roundi((hip.x + ankle.x) * 0.5 + 2.0 + step.y * 0.75),
-		roundi((hip.y + ankle.y) * 0.5 - step.y * 0.23))
-	var toe := ankle + Vector2i(4, 1 + roundi(step.z))
+	# The knight's artwork is authored facing right and mirrored by _line.
+	var ankle := Vector2i(-step.x, -3 + step.y)
+	var knee := Gait.knee(Vector2i(-hip.x, hip.y), Vector2i(-ankle.x, ankle.y), -step.y)
+	knee.x = -knee.x
+	var toe := ankle + Vector2i(4, 1)
 	var heel := ankle + Vector2i(-2, 1)
 	var mail := KNIGHT_MAIL.lerp(EDGE, flash * 0.55)
 	var plate := (KNIGHT_STEEL if near else KNIGHT_MAIL).lerp(EDGE, flash * 0.65)
@@ -741,28 +724,45 @@ func _knight_leg(canvas: CanvasItem, origin: Vector2, hip: Vector2i, step: Vecto
 
 
 func _hound(canvas: CanvasItem, origin: Vector2, idle: float, wind: float, strike: float,
-		flash: float, time: float, moving: bool) -> void:
-	if _hound_frames.is_empty():
+		flash: float, time: float, gait: Gait) -> void:
+	if _hound_stance.is_empty():
 		var painter := Sprites.new()
 		var palette: String = Sprites.PALETTES["hound"]
-		_hound_frames.append(painter.bake(Sprites.HOUND_BODY + Sprites.HOUND_STANCE, palette, true))
-		for legs: Array in Sprites.HOUND_GALLOP:
-			_hound_frames.append(painter.bake(Sprites.HOUND_BODY + legs, palette, true))
-	var frames: Array[ImageTexture] = _hound_frames[0]
+		_hound_stance = painter.bake(Sprites.HOUND_BODY + Sprites.HOUND_STANCE, palette, true)
+		_hound_body = painter.bake(Sprites.HOUND_BODY, palette, true)
+	var frames := _hound_stance
 	var height := frames[0].get_height() + roundi(idle * 0.65 - wind * 2.0 + strike)
-	if moving:
-		var stride := floori(fposmod(time * 3.0, 1.0) * Sprites.HOUND_GALLOP.size())
-		frames = _hound_frames[1 + stride]
-		var lift := 1 if stride == 0 else 0
-		origin.y -= lift * 2
 	var shift := roundi(strike * 8.0 - wind * 3.0)
-	_sprite(canvas, frames, origin, Vector2i(-19 + shift, -height), -1, flash, 1.0, height)
+	if gait != null:
+		height += roundi(1.4 * cos(gait.phase * TAU * 2.0) * gait.weight)
+		for paw in range(4):
+			var front := paw % 2 == 0
+			var near := paw >= 2
+			var hip := Vector2i((-5 if front else 6) - shift, 12 - height)
+			var foot := gait.foot(paw) + Vector2i(0, -2)
+			_hound_leg(canvas, origin, hip, foot, front, near, flash)
+		frames = _hound_body
+	_sprite(canvas, frames, origin, Vector2i(-19 + shift, -height), -1, flash, 1.0,
+		height if gait == null else 0)
 	var eye := Vector2i(9 + shift, -height + 8)
 	_halo(canvas, origin + Vector2(-eye.x * 2, eye.y * 2), Vector2(28, 19), JADE, 0.27)
 	_dot(canvas, origin, eye, 1, MINT.lerp(CREAM, sin(time * 5.1) * 0.25 + strike * 0.5), -1)
 	if strike > 0.7:
 		_line(canvas, origin, Vector2i(15 + shift, -13), Vector2i(23 + shift, -9), 1,
 			Color(MINT, strike * 0.4), -1)
+
+
+func _hound_leg(canvas: CanvasItem, origin: Vector2, hip: Vector2i, paw: Vector2i,
+		front: bool, near: bool, flash: float) -> void:
+	var knee := (hip + paw) / 2 + Vector2i(2 if front else -3, -1)
+	var shade := Color("#201926").lerp(EDGE, flash * 0.44)
+	var fur := (Color("#766177") if near else Color("#4d3e55")).lerp(EDGE, flash * 0.67)
+	_line(canvas, origin, hip, knee, 6 if not front else 5, shade, 1)
+	_line(canvas, origin, knee, paw, 4, shade, 1)
+	_line(canvas, origin, hip, knee, 4 if not front else 3, fur, 1)
+	_line(canvas, origin, knee, paw, 2, fur, 1)
+	_line(canvas, origin, paw + Vector2i(1, 0), paw + Vector2i(-2, 0), 3, shade, 1)
+	_line(canvas, origin, paw, paw + Vector2i(-2, 0), 1, fur, 1)
 
 
 func _staff(canvas: CanvasItem, origin: Vector2, chest: Vector2i, time: float, wind: float,

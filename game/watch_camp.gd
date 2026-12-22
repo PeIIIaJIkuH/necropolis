@@ -2,6 +2,7 @@ extends RefCounted
 
 const Run = preload("res://game/run.gd")
 const HUD = preload("res://game/watch_hud.gd")
+const Tooltip = preload("res://game/watch_tooltip.gd")
 const PANEL := Rect2(839, 89, 416, 507)
 const ACTIONS := ["raise", "recruit", "upgrade"]
 const CLASSES := ["sword", "guard", "archer"]
@@ -245,10 +246,12 @@ func _blocked(run: Run) -> String:
 
 func sync(run: Run) -> void:
 	var active := run.phase == Run.Phase.RITUAL
+	var hints := ["Назначь бойцу дар за прошедшую волну.", "Воскреси, призови или усиль бойца.",
+		"Купи дар, редкого бойца или реликвию."]
 	for i in tabs.size():
 		tabs[i].visible = active
 		tabs[i].disabled = i == Page.SHOP and run.shop.is_empty()
-		tabs[i].tooltip_text = "Приходит после волн 2, 5 и 7." if tabs[i].disabled else ""
+		tabs[i].tooltip_text = "Приходит после волн 2, 5 и 7." if tabs[i].disabled else hints[i]
 		rites[i].visible = active and page == Page.RITES
 		rites[i].tooltip_text = ["Верни бойца вместе с его дарами.", "Добавь нового бойца.",
 			"+16 к здоровью и +5 к урону."][i]
@@ -258,15 +261,17 @@ func sync(run: Run) -> void:
 		if card.visible:
 			var item := _item(run, i)
 			card.accessibility_name = "%s · %s" % [item["title"], item["tag"]]
-			var tooltip := "%s\n%s" % [card.accessibility_name, item["detail"]]
+			Tooltip.title(card, card.accessibility_name)
+			card.tooltip_text = item["detail"]
 			var gifts: String = item.get("gifts", "")
 			if not gifts.is_empty():
-				tooltip += "\n\n" + gifts
-			card.tooltip_text = HUD.wrap_tooltip(tooltip)
+				card.tooltip_text += "\n\n" + gifts
 	previous.visible = active and page == Page.RITES and rite == 0 and run.graves.size() > ROWS
 	next.visible = previous.visible
 	previous.disabled = grave_page == 0
+	previous.tooltip_text = "Предыдущая страница кладбища."
 	next.disabled = (grave_page + 1) * ROWS >= run.graves.size()
+	next.tooltip_text = "Следующая страница кладбища."
 	reroll.visible = active and page == Page.SHOP
 	reroll.text = "А под прилавком? · %s" % HUD.souls(run.reroll_cost)
 	reroll.disabled = not active or not run.can_reroll()
@@ -278,7 +283,7 @@ func sync(run: Run) -> void:
 		return
 	var why := _blocked(run)
 	apply.disabled = not why.is_empty()
-	apply.tooltip_text = why
+	apply.tooltip_text = _status(run)
 	match page:
 		Page.GIFTS: apply.text = "Дар уже получен" if run.gifts_offered.is_empty() and not run.allies.is_empty() else "Назначить дар"
 		Page.SHOP: apply.text = "Купить"

@@ -20,7 +20,12 @@
 - **Два щелчка** тоже работают. Сначала выбери бойца, затем клетку.
 - **Правая кнопка мыши** или **Esc** отменяет перенос. Если отпустить бойца за пределами поля, он вернётся на место.
 - **Начать волну** запускает автоматический бой. До конца волны перестановки заблокированы.
-- **M** или кнопка с динамиком переключает звук.
+- **M** или щелчок по динамику включает и выключает звук.
+- **Правая кнопка на динамике** открывает [настройки громкости](docs/mixer.png). Бой и интерфейс по умолчанию звучат на 55%, фон выключен. Чтобы услышать ветер, подними ползунок «Фон». Уровни сохраняются между запусками. Нажми **Esc** или щёлкни вне панели, чтобы закрыть её.
+
+Задержи курсор на имени босса, строке прогноза или товаре примерно на полсекунды. [Подсказка](docs/tooltip.png) появится рядом со списком.
+
+[Седьмая волна со звуком](https://raw.githubusercontent.com/PeIIIaJIkuH/necropolis/main/docs/battle.mp4) · [Как изменилась походка крестьянина, замедление вдвое](https://raw.githubusercontent.com/PeIIIaJIkuH/necropolis/main/docs/walk.mp4)
 
 ![Костлявая рука поднимает мечника и ставит его на другую клетку](docs/lift.gif)
 
@@ -60,9 +65,12 @@ godot --headless --path . --script res://tests/run_test.gd
 godot --headless --path . --script res://tests/combat_test.gd
 godot --headless --path . --script res://tests/playtest.gd
 godot --headless --path . --script res://tests/controls_test.gd
+godot --headless --path . --script res://tests/tooltip_test.gd
 godot --headless --path . --script res://tests/lift_test.gd
 godot --headless --path . --script res://tests/battle_position_test.gd
+godot --headless --path . --script res://tests/gait_test.gd
 godot --headless --path . --script res://tests/audio_test.gd
+godot --headless --path . --script res://tests/mixer_test.gd
 godot --headless --path . --script res://tests/recoil_test.gd
 godot --headless --path . --script res://tests/arrow_render_test.gd
 ```
